@@ -70,16 +70,9 @@ def copiar_treino(dest):
     html = re.sub(r'content="default-src [^"]+"', "content=\"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'\"", html, count=1)
     if 'google' in html:
         sys.exit('PAREI: a política de segurança do treino mudou. Nada foi trocado.')
-    html = trocar(html, '<link rel="manifest" href="./manifest.webmanifest">', '<link rel="stylesheet" href="../modulo-treino.css">', 1)
+    html = trocar(html, '<link rel="manifest" href="./manifest.webmanifest">', '<link rel="stylesheet" href="../modulo-treino.css">\n    <script src="../modulo.js"></script>', 1)
     idx.write_text(html, 'utf-8', newline='')
     (dest / 'manifest.webmanifest').unlink()
-
-    # fontes com nome fixo para a casca do app
-    fontes = RAIZ / 'fontes'
-    fontes.mkdir(exist_ok=True)
-    for f in ('anton-latin-400', 'barlow-latin-400', 'barlow-latin-600', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700'):
-        achada, = (dest / 'assets').glob(f + '-normal-*.woff2')
-        shutil.copy(achada, fontes / (f + '.woff2'))
 
 
 def copiar_financas(dest):
@@ -108,7 +101,7 @@ def copiar_financas(dest):
     t = trocar(ler('theme.js'), "'contas-prefs'", "'norte-financas-prefs'", 1)
     gravar('theme.js', trocar(trocar(t, "let pref = 'auto'", "let pref = 'dark'", 1), "|| 'auto'", "|| 'dark'", 1))
     h = trocar(ler('index.html'), '<link rel="manifest" href="manifest.webmanifest">\n', '', 1)
-    h = trocar(h, '<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="../modulo-financas.css">', 1)
+    h = trocar(h, '<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="../modulo-financas.css">\n  <script src="../modulo.js"></script>', 1)
     gravar('index.html', trocar(h, '(ex.: contas-dados)', '(ex.: norte-dados)', 1))
     (dest / 'sw.js').unlink()
     (dest / 'manifest.webmanifest').unlink()
@@ -117,7 +110,7 @@ def copiar_financas(dest):
 def gerar_sw():
     fora = {'sw.js', 'sw-modelo.js'}
     arqs = sorted(p.relative_to(RAIZ).as_posix() for p in RAIZ.rglob('*')
-                  if p.is_file() and p.name not in fora and p.suffix not in ('.md', '.py', '.pyc') and not any(x.startswith('.') for x in p.relative_to(RAIZ).parts))
+                  if p.is_file() and p.name not in fora and p.suffix not in ('.md', '.py', '.pyc', '.txt') and p.relative_to(RAIZ).parts[0] != 'ferramentas' and not any(x.startswith('.') for x in p.relative_to(RAIZ).parts))
     h = hashlib.sha256()
     for a in arqs:
         h.update(a.encode()); h.update((RAIZ / a).read_bytes())

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><base href="/"><title>Gerador da montanha</title>
+<style>body{margin:0;background:#222;color:#eee;font:14px system-ui}canvas{width:100%;display:block}</style>
+<p id="s">esculpindo…</p>
+<script>
+'use strict';
+// Esculpe a montanha uma vez e grava o que a cena ao vivo precisa para iluminá-la em qualquer hora:
+//   relevo.webp    R,G = direção da superfície (x, cima)   B = oclusão
+//   sombra.webp    G = luz com sol à esquerda   B = luz com sol à direita
+//   distancia.webp cinza = distância (separada: a compressão mistura os canais de cor)
+//   materia.webp   R = neve   G = floresta   B = cobertura (0 = céu)
+const W = 1280, H = 768, SS = 2;            // faixa acima da linha d'água
+const MAPA = 2048;
+const VS = `#version 300 es
+in vec2 a; void main(){ gl_Position = vec4(a,0,1); }`;
+const COMUM = `#version 300 es
+precision highp float; precision highp sampler2D;
+#define PI 3.14159265
+vec2 h2(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xx+q.yz)*q.zy); }
+float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+// ruído com derivada
+vec3 nd(vec2 p){ vec2 i=floor(p),f=fract(p); vec2 u=f*f*f*(f*(f*6.-15.)+10.), du=30.*f*f*(f*(f-2.)+1.);
+  float a=h1(i),b=h1(i+vec2(1,0)),c=h1(i+vec2(0,1)),d=h1(i+vec2(1,1));
+  return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx)); }
+`;
+// 1) mapa de alturas: maciço central, vale com lago e ravinas alinhadas à descida (erosão direcional)
+const ALTURA = COMUM + `
+out vec4 o; uniform float R; uniform float S;
+vec3 ravina(vec2 p, vec2 dir){ vec2 ip=floor(p),fp=fract(p); vec3 v=vec3(0); float t=0.;
+  for(int i=-2;i<=1;i++)for(int j=-2;j<=1;j++){ vec2 q=vec2(i,j); vec2 pp=fp+q-h2(ip-q)*.5; float w=exp(-dot(pp,pp)*2.); t+=w;
+    float m=dot(pp,dir)*2.*PI; v+=vec3(cos(m),-sin(m)*dir)*w; } return v/t; }
+// pirâmide irregular: faces planas e arestas vivas, como um pico talhado por geleiras
+float pico(vec2 p, vec2 c, float r, float h, float ang){ vec2 q=p-c; float d=0.;
+  for(int i=0;i<5;i++){ float k=float(i),j=h1(vec2(k,ang*7.)); float t=ang+(k+.55*(j-.5))*6.28318/5.; d=max(d,dot(q,vec2(cos(t),sin(t)))/(r*(.62+.62*h1(vec2(ang,k*3.))))); }
+  return h*pow(max(0.,1.-d),1.22); }
+float aresta(vec2 p){ float a=1.,n=0.,s=0.,w=1.; for(int i=0;i<4;i++){ float r=1.-abs(2.*nd(p).x-1.); r*=r; n+=a*r*w; s+=a; w=clamp(r*1.6,0.,1.); a*=.48; p=mat2(.8,-.6,.6,.8)*p*2.05+3.7; } return n/s; }
+float base(vec2 p){
+  vec2 w=p+.16*(vec2(nd(p*1.9+S).x,nd(p*1.9+S+9.).x)-.5)+.05*(vec2(nd(p*5.3+S).x,nd(p*5.3+S+5.).x)-.5);
+  float h=0.;
+  h=max(h,pico(w,vec2(.10,.92),.92,1.02,.35+S*.0));
+  h=max(h,pico(w,vec2(-.40,1.10),.80,.74,1.9));
+  h=max(h,pico(w,vec2(.66,1.22),.86,.78,3.2));
+  h=max(h,pico(w,vec2(-1.12,1.02),.86,.66,4.4));
+  h=max(h,pico(w,vec2(1.32,.92),.80,.62,5.3));
+  h=max(h,pico(w,vec2(-.98,.20),.74,.33,2.6));
+  h=max(h,pico(w,vec2(1.05,.14),.72,.29,.9));
+  h=max(h,pico(w,vec2(-1.7,1.6),1.2,.86,1.2)); h=max(h,pico(w,vec2(1.9,1.8),1.2,.84,2.2));
+  h=max(h,pico(w,vec2(.30,2.1),1.1,.80,3.9));
+  float r=aresta(w*1.55+S);
+  float a=.5,f=2.3,n=0.; vec2 dd=vec2(0); vec2 q=p;
+  for(int i=0;i<7;i++){ vec3 x=nd(q*f+S*3.1); dd+=x.yz*.6; n+=a*x.x/(1.+dot(dd,dd)); a*=.38; f*=1.97; q=mat2(.8,-.6,.6,.8)*q; }
+  return h*(.66+.30*r+.40*n)+.03*n*smoothstep(0.,.2,h);
+}void main(){
+  vec2 p=(gl_FragCoord.xy/R*2.-1.)*vec2(2.,1.5)+vec2(0.,.9);
+  float e=.012; float b=base(p);
+  vec2 g=vec2(base(p+vec2(e,0))-b,base(p+vec2(0,e))-b)/e;
+  vec2 dir=g.yx*vec2(1,-1)*1.15; float a=.62*smoothstep(.02,.32,b),f=5.5; vec3 r=vec3(0);
+  for(int i=0;i<6;i++){ r+=ravina(p*f,dir+r.zy*vec2(1,-1))*a*vec3(1,1,1); a*=.42; f*=1.9; }
+  float h=b+r.x*.060*(.30+b);
+  // vale do lago
+  float vale=smoothstep(.62,.0,abs(p.x-.10*sin(p.y*4.))-.16)*smoothstep(.40,-.25,p.y);
+  h-=vale*.34; h-=.055;
+  // línguas de terra com mata nas duas margens: dão escala e emolduram o pico
+  float ma=0.; vec2 m1=(p-vec2(-.60,-.30))*vec2(1.,1.9), m2=(p-vec2(.66,-.16))*vec2(1.,1.7), m3=(p-vec2(-.34,.10))*vec2(1.,2.2);
+  float nn=nd(p*6.+S).x*.5+nd(p*15.).x*.25;
+  ma=max(ma,.150*(1.-dot(m1,m1)/(.30*.30))); ma=max(ma,.175*(1.-dot(m2,m2)/(.36*.36))); ma=max(ma,.05*(1.-dot(m3,m3)/(.20*.20)));
+  h=max(h,ma*(.62+nn)-.012);
+  o=vec4(h,0,0,1);
+}`;
+// 2) o quadro: percorre o relevo raio a raio
+const QUADRO = COMUM + `
+layout(location=0) out vec4 o; uniform sampler2D M; uniform vec2 R; uniform int modo;
+const vec2 ESC=vec2(2.,1.5), CEN=vec2(0.,.9);
+float terra(vec2 p){ vec2 u=(p-CEN)/ESC*.5+.5; if(u.x<0.||u.x>1.||u.y<0.||u.y>1.) return -.1; return texture(M,u).x; }
+vec3 normalT(vec2 p,float e){ return normalize(vec3(terra(p-vec2(e,0))-terra(p+vec2(e,0)),2.*e,terra(p-vec2(0,e))-terra(p+vec2(0,e)))); }
+float mata(vec2 p,float h){ // densidade de árvores
+  vec3 n=normalT(p,.012); return smoothstep(.46,.24,h+.22*(nd(p*7.).x-.5))*smoothstep(.36,.60,n.y)*smoothstep(-.004,.006,h); }
+float arv(vec2 p,out float tr){ // copas em cone, uma por célula
+  float best=0.; tr=0.; const float c=.0125; vec2 g=p/c, ip=floor(g);
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){ vec2 q=ip+vec2(i,j); vec2 r=h2(q+7.); vec2 pc=(q+.2+.6*r)*c; float d=mata(pc,terra(pc)); if(r.x*.96>d) continue;
+    float al=c*(1.5+1.5*fract(r.y*7.))*smoothstep(.55,.10,terra(pc))*1.15, l=length(p-pc)/(c*(.36+.16*r.y)); float h=al*max(0.,1.-l)*(.86+.14*sin(l*22.)); if(h>best){best=h;tr=1.;} }
+  return best; }
+float cena(vec2 p,out float tr){ float t; float a=arv(p,t); tr=t; return terra(p)+a; }
+float cena(vec2 p){ float t; return cena(p,t); }
+const vec3 CAM=vec3(.02,.030,-1.02);
+vec3 raio(vec2 f){ vec2 s=vec2((f.x/R.x-.5)*R.x/R.y,f.y/R.y); return normalize(vec3(s.x*.74,s.y*.62-.012,1.)); }
+float sombra(vec3 p,vec3 l){ float r=1.,t=.006; for(int i=0;i<150;i++){ vec3 q=p+l*t; float d=q.y-(t<.12?cena(q.xz):terra(q.xz)); if(d<0.) return 0.; r=min(r,d*26./t); t+=clamp(d*.5,.003,.03); if(q.y>1.15) break; } return smoothstep(0.,1.,r); }
+float ocl(vec3 p){ float s=0.; for(int i=0;i<16;i++){ float a=float(i)*2.399+h1(p.xz*913.)*6.28; float rr=.012*pow(1.22,float(i)); vec2 d=vec2(cos(a),sin(a))*rr; s+=clamp((terra(p.xz+d)-p.y)/rr,0.,1.4); } return clamp(1.-s/16.*1.25,0.,1.); }
+void main(){
+  vec3 d=raio(gl_FragCoord.xy); float t=.02; vec3 p; bool ok=false; float pas=0.;
+  for(int i=0;i<900;i++){ p=CAM+d*t; if(p.y>1.2||t>4.2) break; float h=t<1.9?cena(p.xz):terra(p.xz); float dy=p.y-h; if(dy<.00025*t){ ok=true; break; } pas=t<1.9?min(dy*.32,.006):dy*.4; t+=max(pas,.0006*t+.0002); }
+  if(!ok){ o=modo==0?vec4(.5,.5,1,1):(modo==1||modo==3)?vec4(1,1,1,1):vec4(0,0,0,1); return; }
+  // recua para o ponto exato
+  float a=t-max(pas,.001),b=t; for(int i=0;i<8;i++){ float m=(a+b)*.5; p=CAM+d*m; if(p.y<cena(p.xz)) b=m; else a=m; } t=b; p=CAM+d*t;
+  float tr; float h=cena(p.xz,tr); float e=max(.0016,.0011*t);
+  vec3 n=normalize(vec3(cena(p.xz-vec2(e,0))-cena(p.xz+vec2(e,0)),2.*e,cena(p.xz-vec2(0,e))-cena(p.xz+vec2(0,e))));
+  vec3 ng=normalT(p.xz,.006);
+  if(modo==0){ o=vec4(n.x*.5+.5,n.y*.5+.5,ocl(p)*(tr>0.?mix(.45,1.,clamp((h-terra(p.xz))*70.,0.,1.)):1.),1); return; }
+  if(modo==1){ vec3 q=p+vec3(0,.0012,0)+ng*.001; float a1=sombra(q,normalize(vec3(-.86,.40,-.38))),a2=sombra(q,normalize(vec3(.86,.40,-.38))); o=vec4((a1+a2)*.5,a1,a2,1); return; }
+  if(modo==3){ o=vec4(vec3(clamp((t-.3)/3.2,0.,1.)),1); return; }
+  float ru=nd(p.xz*24.).x*.6+nd(p.xz*71.).x*.4;
+  float neve=smoothstep(.24,.44,p.y+.16*(ru-.5))*smoothstep(.40,.62,ng.y+.18*(ru-.5));
+  o=vec4(tr>0.?0.:neve,tr,1,1);
+}`;
+const cv = document.createElement('canvas');
+const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear');
+function prog(fs) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x);
+    if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x));
+    gl.attachShader(p, x);
+  }
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); return p;
+}
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const esperar = () => new Promise((r) => setTimeout(r, 0));
+const msg = (t) => { document.getElementById('s').textContent = t; };
+
+window.gerar = async function (semente = 4.7, gravar = false) {
+  const m = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, m);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, MAPA, MAPA);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, m, 0);
+  let p = prog(ALTURA); gl.useProgram(p); gl.viewport(0, 0, MAPA, MAPA);
+  gl.uniform1f(gl.getUniformLocation(p, 'R'), MAPA); gl.uniform1f(gl.getUniformLocation(p, 'S'), semente);
+  gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  cv.width = W * SS; cv.height = H * SS; gl.viewport(0, 0, cv.width, cv.height);
+  p = prog(QUADRO); gl.useProgram(p); gl.uniform2f(gl.getUniformLocation(p, 'R'), cv.width, cv.height);
+  gl.enable(gl.SCISSOR_TEST);
+  const saida = [];
+  for (const [modo, nome] of [[0, 'relevo'], [1, 'sombra'], [2, 'materia'], [3, 'distancia']]) {
+    gl.uniform1i(gl.getUniformLocation(p, 'modo'), modo);
+    const T = 128;
+    for (let y = 0; y < cv.height; y += T) {
+      for (let x = 0; x < cv.width; x += T * 2) { gl.scissor(x, y, T * 2, T); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush(); }
+      msg(`${nome}: ${Math.round(y / cv.height * 100)}%`); gl.finish(); await esperar();
+    }
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, W, H);
+    document.getElementById(nome)?.remove(); c.id = nome; document.body.append(c); saida.push(nome);
+    if (gravar) {
+      const b = await new Promise((r) => c.toBlob(r, 'image/webp', nome === 'relevo' ? .86 : .82));
+      await fetch(`/cena/${nome}.webp`, { method: 'POST', body: b }); saida.push(b.size);
+    }
+  }
+  gl.disable(gl.SCISSOR_TEST); msg('pronto'); return saida;
+};
+</script>
+</html>
+<script src="/cena.js"></script>
+<script>
+// Ícone do app: a cena no fim da tarde, com as luzes do lago. No console: await icones()
+async function icones(h = 17.7) {
+  for (const n of [512, 192]) {
+    const cv = document.createElement('canvas'); cv.style.cssText = `position:fixed;left:0;top:0;width:${n / devicePixelRatio}px;height:${n / devicePixelRatio}px`; document.body.append(cv);
+    const s = NorteCena.criar(cv); s.hora(h); s.camera({ x: 0, y: 0, z: 1.18, D: .40 }); s.progresso(1, 3, 3);
+    while (!s.pronta()) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 400; i++) { s.quadro(); if (i % 20 === 0) await new Promise((r) => setTimeout(r, 5)); }
+    s.quadro(); const b = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    await fetch(`/icones/icone-${n}.png`, { method: 'POST', body: b }); console.log(n, cv.width, b.size); s.pausar(true); cv.remove();
+  }
+}
+</script>
