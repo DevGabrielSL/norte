@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:">
+  <meta name="theme-color" content="#0e1014">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Contas">
+  <title>Contas do Mês</title>
+    <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="../modulo-financas.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/icon-192.png" alt="">
+        <span>Contas</span>
+      </div>
+      <button class="sync-pill" id="syncStatus" title="Sincronização">não sincronizado</button>
+      <div class="menu-wrap">
+        <button class="icon-btn" id="menuBtn" aria-label="Mais opções" aria-haspopup="true">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+        </button>
+        <div class="menu" id="menu" hidden>
+          <button id="newBillBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nova conta ou renda</button>
+          <button id="eventsBtn"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Eventos e viagens</button>
+          <button id="catsBtn"><svg viewBox="0 0 24 24"><path d="M4 5h7l9 9-6 6-10-9z"/><path d="M8 9h.01"/></svg>Categorias</button>
+          <hr>
+          <button id="sumMenuBtn"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Resumo do ano</button>
+          <button id="sortBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg><span id="sortLabel">Ordem: vencimento</span></button>
+          <button id="reorderBtn"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Reordenar contas</button>
+          <button id="themeBtn"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg><span id="themeLabel">Tema: automático</span></button>
+          <hr>
+          <button id="syncBtn"><svg viewBox="0 0 24 24"><path d="M20 15.5A4.5 4.5 0 0 0 17.5 7a6 6 0 0 0-11.4 2A4 4 0 0 0 6.5 17h11"/></svg>Sincronização</button>
+          <button id="csvBtn"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/></svg>Exportar planilha</button>
+          <button id="exportBtn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Exportar backup</button>
+          <button id="importBtn"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 20h16"/></svg>Importar backup</button>
+        </div>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+      </div>
+    </header>
+
+    <p class="notice" id="readOnlyBar" role="alert" hidden></p>
+    <div class="month-nav">
+      <button class="icon-btn" id="prev" aria-label="Mês anterior">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="month">
+        <h1 id="monthTitle">—</h1>
+        <button class="today" id="today">voltar para hoje</button>
+      </div>
+      <button class="icon-btn" id="next" aria-label="Próximo mês">
+        <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+
+    <div id="viewContas">
+    <section class="hero">
+      <div class="hero-top">
+        <div>
+          <span class="eyebrow">Falta pagar</span>
+          <strong class="big" id="sLeft">—</strong>
+          <span class="hero-sub" id="progressLabel"></span>
+        </div>
+        <div class="ring">
+          <svg viewBox="0 0 72 72">
+            <circle class="ring-bg" cx="36" cy="36" r="30"/>
+            <circle class="ring-fg" id="ringFg" cx="36" cy="36" r="30"/>
+          </svg>
+          <span id="ringPct">0%</span>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div><span>Total do mês</span><strong id="sTotal">—</strong><small class="delta" id="sDelta"></small></div>
+        <div><span>Já pago</span><strong class="ok" id="sPaid">—</strong></div>
+        <button id="incomeStat"><span>Receitas</span><strong id="sIncome">—</strong><small class="delta" id="sReceived"></small></button>
+        <div><span id="sBalanceLabel">Sobra prevista</span><strong id="sBalance">—</strong></div>
+      </div>
+      <div class="hero-note" id="heroNote"></div>
+      <button class="hero-link" id="sumBtn">Ver resumo do ano <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </section>
+
+    <div id="budgetAlerts"></div>
+
+    <div class="tabs" id="billTabs" role="tablist">
+      <button role="tab" data-filter="all" class="active">Todas <b id="cAll"></b></button>
+      <button role="tab" data-filter="open">A pagar <b id="cOpen"></b></button>
+      <button role="tab" data-filter="paid">Pagas <b id="cPaid"></b></button>
+    </div>
+
+    <div class="reorder-bar" id="reorderBar" hidden>
+      <span>Arraste pelo <svg viewBox="0 0 24 24"><path d="M4 8h16M4 12h16M4 16h16"/></svg> para mudar a ordem</span>
+      <button class="btn primary" id="reorderDone">Concluir</button>
+    </div>
+
+    <div id="list"></div>
+    </div>
+    <div id="viewAnalise" hidden></div>
+    <div id="viewProjecao" hidden></div>
+  </main>
+
+  <nav class="nav" aria-label="Telas">
+    <button data-view="contas"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Contas</button>
+    <button data-view="analise"><svg viewBox="0 0 24 24"><path d="M4 6h15M4 12h10M4 18h6"/></svg>Análise</button>
+    <button data-view="projecao"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg>Projeção</button>
+  </nav>
+
+  <button class="fab" id="addBtn" aria-label="Registrar gasto">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Registrar gasto</span>
+  </button>
+
+  <div class="toast" id="toast" role="status" hidden>
+    <span id="toastMsg"></span>
+    <button id="toastUndo">Desfazer</button>
+  </div>
+
+  <dialog id="dlg" class="sheet">
+    <form method="dialog" id="dlgForm">
+      <div class="grabber"></div>
+      <h2 id="dlgTitle">Conta</h2>
+      <label>Nome <input id="fName" required></label>
+      <div class="field-row">
+        <label class="grow">Grupo de pagamento
+          <select id="fCat"></select>
+        </label>
+        <label class="due">Vence dia <input id="fDue" type="number" inputmode="numeric" min="1" max="31" placeholder="—"></label>
+      </div>
+      <label id="fAmountWrap">Valor (R$) <input id="fAmount" inputmode="decimal" placeholder="em branco = a conferir"></label>
+      <label class="check-line" id="fDefaultWrap"><input type="checkbox" id="fDefault"> Usar este valor também nos próximos meses</label>
+      <div class="field-row" id="fIncomeWrap">
+        <label class="grow">Tipo de renda
+          <select id="fNature"><option value="fixa">Fixa, todo mês</option><option value="variavel">Variável</option></select></label>
+        <label class="grow" id="fCertaintyWrap">Quanto é certa
+          <select id="fCertainty"><option value="confirmada">Confirmada</option><option value="planejada">Planejada</option><option value="incerta">Incerta</option></select></label>
+      </div>
+      <label id="fEconWrap">Categoria <select id="fEcon"></select></label>
+      <div class="items-box" id="itemsBox">
+        <div class="items-head">
+          <span>Itens <small>somam no valor da conta e se repetem, a não ser que sejam “só neste mês”</small></span>
+          <strong id="itemsTotal"></strong>
+        </div>
+        <div id="itemsList"></div>
+        <button type="button" class="add-item" id="addItem">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Adicionar item
+        </button>
+      </div>
+      <label id="fScopeWrap" hidden>A mudança de categoria vale para <select id="fScope"></select></label>
+      <details id="fMore"><summary>Mais informações (opcional)</summary>
+        <div class="form-grid">
+          <label class="half">De quem é <input id="fPerson" maxlength="40" autocomplete="off"></label>
+          <label class="half">Estabelecimento <input id="fStore" maxlength="60" autocomplete="off"></label>
+          <label class="half">Evento ou viagem <select id="fEvent"></select></label>
+          <label class="half">Dá para mudar? <select id="fFlex"></select></label>
+        </div>
+      </details>
+      <label class="check-line"><input type="checkbox" id="fOnce"><span id="onceLabel"></span></label>
+      <label class="check-line"><input type="checkbox" id="fInst"> Compra parcelada</label>
+      <div class="form-grid" id="fInstWrap">
+        <label class="half">Parcela deste mês <input id="fInstCur" inputmode="numeric" placeholder="9"></label>
+        <label class="half">Total de parcelas <input id="fInstTotal" inputmode="numeric" placeholder="10"></label>
+        <label class="half">Primeira parcela <input id="fInstFirst" type="month"></label>
+        <label class="half">Última parcela <input id="fInstLast" type="month"></label>
+        <p class="hint" id="fInstOut" aria-live="polite"></p>
+      </div>
+      <div class="month-box">
+        <div class="month-box-title">Só em <span id="fMonthName"></span></div>
+        <label>Observação <input id="fNote" maxlength="80" placeholder="ex.: pago via Pix"></label>
+        <div class="field-row">
+          <label class="grow">Valor pago, se diferente <input id="fPaidValue" inputmode="decimal" placeholder="0,00"></label>
+          <label class="grow">Data do pagamento <input id="fPaidAt" type="date"></label>
+        </div>
+        <p class="hint">Preencher qualquer um dos dois marca a conta como paga ou recebida.</p>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" class="btn danger" id="dlgRemove">Remover</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" id="dlgCancel">Cancelar</button>
+        <button type="submit" class="btn primary" id="dlgSave">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="syncDlg" class="sheet">
+    <form id="syncForm">
+      <div class="grabber"></div>
+      <h2>Sincronização</h2>
+      <p class="hint" id="syncInfo"></p>
+      <details id="syncHelp">
+        <summary>Como conectar (uma vez em cada aparelho)</summary>
+        <ol class="hint">
+          <li>No GitHub, crie um token em
+            <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Developer settings → Fine-grained tokens</a>.</li>
+          <li><b>Repository access:</b> Only select repositories → o seu repositório <b>privado</b> de dados (ex.: norte-dados).</li>
+          <li><b>Permissions → Repository → Contents:</b> Read and write.</li>
+          <li>Em <b>Expiration</b>, escolha o prazo mais longo que quiser.</li>
+          <li>Gere o token, copie e cole abaixo. No outro aparelho, cole o mesmo token (ou crie outro igual).</li>
+        </ol>
+      </details>
+      <label>Usuário do GitHub <input id="sOwner" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Repositório dos dados <input id="sRepo" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Token <input id="sToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+      <div class="dlg-actions">
+        <button type="button" class="btn danger" id="syncDisconnect">Desconectar</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" id="syncCancel">Fechar</button>
+        <button type="submit" class="btn primary" id="syncConnect">Conectar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sumDlg" class="sheet">
+    <div class="grabber"></div>
+    <div class="dlg-head">
+      <h2>Resumo</h2>
+      <button class="icon-btn" id="sumClose" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <h3 class="sec-title">Últimos 12 meses</h3>
+    <div class="legend">
+      <span><i class="sw paid"></i>Pago</span>
+      <span><i class="sw open"></i>A pagar</span>
+    </div>
+    <div class="chart" id="sumChart"></div>
+    <p class="chart-readout" id="sumReadout"></p>
+    <table class="sum-table" id="sumTable"></table>
+    <h3 class="sec-title" id="groupTitle">Por grupo</h3>
+    <div id="groupBars"></div>
+  </dialog>
+
+  <dialog id="csvDlg" class="sheet">
+    <div class="grabber"></div>
+    <h2>Exportar planilha</h2>
+    <p class="hint">Gera um arquivo que abre no Excel ou no Google Planilhas.</p>
+    <div class="choice-list">
+      <button class="choice" id="csvMonth"><strong id="csvMonthLabel">Este mês</strong><small>Só as contas do mês aberto na tela</small></button>
+      <button class="choice" id="csvYear"><strong id="csvYearLabel">Ano inteiro</strong><small>Janeiro a dezembro, uma linha por conta e mês</small></button>
+      <button class="choice" id="csvAnalytic"><strong>Gastos detalhados por categoria</strong><small>Uma linha por gasto, no período que você escolher</small></button>
+      <button class="choice" id="csvProjection"><strong>Projeção do ano</strong><small>Os três cenários e as premissas; são estimativas</small></button>
+    </div>
+    <div class="dlg-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" id="csvCancel">Fechar</button>
+    </div>
+  </dialog>
+
+  <script src="finance-core.js"></script>
+  <script src="categories.js"></script>
+  <script src="projection.js"></script>
+  <script src="merge.js"></script>
+  <script src="schema.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+  <script src="views.js"></script>
+</body>
+</html>
