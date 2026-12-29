@@ -1,0 +1,8 @@
+/* Ajustes da cópia do treino dentro do Norte: o menu do módulo sobe,
+   porque embaixo fica o menu principal. */
+nav.fixed.bottom-0 { top: 0; bottom: auto; padding: 4px 12px; border-top: 0; border-bottom: 1px solid rgba(255, 255, 255, .1); background: #0b0716; }
+nav.fixed.bottom-0 button { flex-direction: row; justify-content: center; gap: 6px; padding: 10px 0; }
+nav.fixed.bottom-0 button svg { width: 16px; height: 16px; }
+nav.fixed.bottom-0 button > span[class*="-top-2"] { top: auto; bottom: -5px; }
+#root:has(nav.fixed.bottom-0) { padding-top: 46px; }
+#root:has(nav.fixed.bottom-0) header.sticky { top: 46px; }

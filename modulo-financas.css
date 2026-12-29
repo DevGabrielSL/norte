@@ -1,0 +1,20 @@
+/* Ajustes da cópia das finanças dentro do Norte: cores e letra do app,
+   e o menu do módulo em cima, porque embaixo fica o menu principal. */
+@font-face { font-family: Barlow; font-weight: 400; src: url(fontes/barlow-latin-400.woff2) format('woff2'); }
+@font-face { font-family: Barlow; font-weight: 600 700; src: url(fontes/barlow-latin-600.woff2) format('woff2'); }
+:root { --font: Barlow, system-ui, sans-serif; }
+:root[data-theme="dark"] {
+  --bg: #0b0716; --surface: #170d2a; --surface-2: #1e1236; --surface-3: #2a1342;
+  --text: #fff4e6; --muted: #bfaed3; --faint: #8f7fa6;
+  --accent: #7cf29a; --accent-2: #1ee8d6; --ok: #7cf29a; --warn: #ffc54d;
+}
+:root[data-theme="dark"] body { background: var(--bg); }
+.hero { background: linear-gradient(140deg, #123b34 0%, #16303a 55%, #1c1535 100%); box-shadow: none; }
+.btn.primary, .fab { color: #0b0716; }
+.fab { bottom: 18px; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
+.toast { bottom: 88px; }
+.nav { top: 0; bottom: auto; padding: 4px 12px; border-top: 0; border-bottom: 1px solid var(--line-strong); background: var(--bg); }
+.nav button { flex-direction: row; gap: 6px; min-height: 38px; font-size: 13.5px; }
+.nav button svg { width: 17px; height: 17px; }
+.app { padding-top: 54px; padding-bottom: 110px; }
+.brand { visibility: hidden; }

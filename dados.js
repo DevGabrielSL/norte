@@ -1,0 +1,212 @@
+'use strict';
+// Dados e contas do Norte, sem tela. Rotina, estudo e metas ficam em "norte-v1" (localStorage).
+// Treino e finanças continuam nos formatos dos apps de origem, em bancos próprios do Norte.
+(function (root) {
+  const C = root.ContasCore, P = root.ContasProjection, S = root.ContasSchema;
+  const CHAVE = 'norte-v1', FIN = 'norte-financas', DB = 'norte-treino';
+  const ORIGEM = { fin: 'contas-v2', db: 'treino-evolucao-local-android-v1' }; // só leitura, sempre
+  const FORMATO_TREINO = 'treino-evolucao-android-v1';
+
+  // ---------- datas (texto AAAA-MM-DD, hora local) ----------
+  const chaveDia = C.dateKey;
+  const hoje = () => chaveDia(new Date());
+  const data = (d) => new Date(d + 'T12:00:00');
+  const soma = (d, n) => { const x = data(d); x.setDate(x.getDate() + n); return chaveDia(x); };
+  const semana = (d) => soma(d, -((data(d).getDay() + 6) % 7)); // segunda-feira
+  const dias = (a, b) => Math.round((data(b) - data(a)) / 864e5);
+  const novoId = () => crypto.randomUUID();
+
+  // ---------- estado próprio ----------
+  const vazio = () => ({ version: 1, habitos: [], feitos: {}, materias: [], estudos: [], cronometro: null, metas: [] });
+  function conferir(e) {
+    if (!e || e.version !== 1 || !e.feitos || typeof e.feitos !== 'object') throw new Error('formato não reconhecido');
+    for (const l of ['habitos', 'materias', 'estudos', 'metas']) {
+      if (!Array.isArray(e[l]) || e[l].some((x) => !x || typeof x.id !== 'string')) throw new Error(`lista “${l}” inválida`);
+    }
+    if (e.habitos.some((h) => typeof h.nome !== 'string' || !Array.isArray(h.dias) || !C.isDate(h.desde))) throw new Error('hábito inválido');
+    if (e.estudos.some((x) => !C.isDate(x.dia) || !(x.min > 0))) throw new Error('registro de estudo inválido');
+    if (e.metas.some((m) => typeof m.nome !== 'string' || !C.isDate(m.inicio) || !C.isDate(m.fim) || !Number.isFinite(m.alvo))) throw new Error('meta inválida');
+    return e;
+  }
+  let aviso = null;
+  function carregar() {
+    aviso = null;
+    const t = localStorage.getItem(CHAVE);
+    if (t == null) return vazio();
+    try { return conferir(JSON.parse(t)); } catch (err) {
+      localStorage.setItem(CHAVE + '-danificado', t);
+      aviso = `Não consegui abrir a rotina, os estudos e as metas (${err instanceof SyntaxError ? 'arquivo danificado' : err.message}). Guardei uma cópia do que havia; restaure um backup em Dados.`;
+      return vazio();
+    }
+  }
+  const gravar = (e) => localStorage.setItem(CHAVE, JSON.stringify(e));
+
+  // ---------- banco do treino ----------
+  const pedido = (r) => new Promise((ok, erro) => { r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
+  // criar=false: se o banco não existe, desiste sem criar nada
+  function abrir(nome, criar) {
+    return new Promise((ok, erro) => {
+      const r = indexedDB.open(nome, criar ? 1 : undefined);
+      let novo = false;
+      r.onupgradeneeded = () => {
+        if (criar) r.result.createObjectStore('documents', { keyPath: 'id' });
+        else { novo = true; r.transaction.abort(); }
+      };
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => (novo ? ok(null) : erro(r.error));
+      r.onblocked = () => erro(new Error('feche as outras abas do app'));
+    });
+  }
+  async function lerTreino(nome = DB) {
+    const db = await abrir(nome, nome === DB);
+    if (!db) return null;
+    try {
+      if (!db.objectStoreNames.contains('documents')) return null;
+      return (await pedido(db.transaction('documents', 'readonly').objectStore('documents').get('primary')))?.value ?? null;
+    } finally { db.close(); }
+  }
+  async function gravarTreino(doc) {
+    const db = await abrir(DB, true);
+    try {
+      await new Promise((ok, erro) => {
+        const tx = db.transaction('documents', 'readwrite'), os = tx.objectStore('documents');
+        tx.oncomplete = ok; tx.onerror = tx.onabort = () => erro(tx.error);
+        os.get('primary').onsuccess = (ev) => {
+          const antes = ev.target.result;
+          if (antes?.value) os.put({ id: 'recovery-before-import', value: antes.value, created_at: new Date().toISOString() });
+          os.put({ id: 'primary', generation: (antes?.generation ?? 0) + 1, value: doc });
+        };
+      });
+    } finally { db.close(); }
+  }
+  function conferirTreino(doc) {
+    if (doc?.format !== FORMATO_TREINO || doc.version !== 1 || !doc.settings || !['sessions', 'sets', 'weigh_ins', 'exercises', 'exercise_variants'].every((k) => Array.isArray(doc.overlay?.[k]))) throw new Error('os dados de treino não estão no formato esperado');
+    const d = structuredClone(doc);
+    // a cópia nunca fala com a planilha do app original
+    if (d.settings.sheet_sync) d.settings.sheet_sync = { ...d.settings.sheet_sync, auto: false, auto_pause_reason: null };
+    return d;
+  }
+  const linhas = (doc, k) => [...(doc?.base?.entities?.[k] || []), ...(doc?.overlay?.[k] || [])];
+  function resumoTreino(doc) {
+    const s = linhas(doc, 'sessions');
+    return {
+      sessoes: s.filter((x) => x.status === 'completed').map((x) => ({ dia: x.date, nome: x.name })).sort((a, b) => (a.dia < b.dia ? -1 : 1)),
+      aberto: s.find((x) => x.status === 'in_progress') ?? null,
+      pesos: linhas(doc, 'weigh_ins').map((w) => ({ dia: w.date, kg: w.weight_kg })).sort((a, b) => (a.dia < b.dia ? -1 : 1)),
+      metaSemana: doc?.settings?.weekly_goal || 4,
+    };
+  }
+
+  // ---------- finanças ----------
+  function lerFin(chave = FIN) {
+    const t = localStorage.getItem(chave);
+    if (t == null) return null;
+    const d = JSON.parse(t), v = S.validate(d);
+    if (v.errors.length) throw new Error('finanças: ' + v.errors[0]);
+    return d;
+  }
+  function gravarFin(d) {
+    const antes = localStorage.getItem(FIN);
+    if (antes) localStorage.setItem(FIN + '-bak', antes);
+    localStorage.setItem(FIN, JSON.stringify(d));
+  }
+  function resumoFin(d, dia = hoje()) {
+    if (!d || !C.alive(d.bills).length) return null;
+    const mk = dia.slice(0, 7), st = C.monthStats(d, mk, data(dia));
+    // mesmo número da tela Contas: inclui o que ainda falta gastar dos orçamentos
+    const falta = st.left + P.projectMonth(d, mk, { hypotheses: false }).complement;
+    const limite = soma(dia, 7), contas = [];
+    for (const m of [mk, C.shiftMonth(mk, 1)]) {
+      for (const b of C.activeBills(d, m)) {
+        if (C.isIncome(b) || !b.due || C.occ(d, m, b.id).paid) continue;
+        const vence = `${m}-${C.pad(Math.min(b.due, C.daysIn(m)))}`;
+        if (vence <= limite) contas.push({ nome: b.name, vence, cents: C.plannedCents(d, b, m) });
+      }
+    }
+    contas.sort((a, b) => (a.vence < b.vence ? -1 : 1));
+    return { mk, falta, pagas: st.nPaid, total: st.nExp, contas, reserva: P.reserve(d, data(dia)).current };
+  }
+
+  // ---------- rotina ----------
+  const minutosNoDia = (e, dia) => C.sum(e.estudos.filter((x) => x.dia === dia), (x) => x.min);
+  const valeNoDia = (h, dia) => h.desde <= dia && (!h.ate || dia < h.ate) && h.dias.includes(data(dia).getDay());
+  function feito(e, h, dia, treino) {
+    if (h.tipo === 'treino') return treino.sessoes.some((s) => s.dia === dia);
+    if (h.tipo === 'estudo') return minutosNoDia(e, dia) >= h.min;
+    return !!e.feitos[dia]?.[h.id];
+  }
+  const doDia = (e, dia, treino) => e.habitos.filter((h) => valeNoDia(h, dia)).map((h) => ({ h, ok: feito(e, h, dia, treino) }));
+  function sequencia(e, h, treino, ref = hoje()) {
+    let n = 0;
+    for (let d = ref; d >= h.desde; d = soma(d, -1)) {
+      if (!valeNoDia(h, d)) continue;
+      if (feito(e, h, d, treino)) n++;
+      else if (d !== ref) break; // o dia de hoje ainda pode ser cumprido
+    }
+    return n;
+  }
+
+  // ---------- metas ----------
+  const FONTES = {
+    manual: { nome: 'Eu atualizo o número', unidade: '' },
+    treinos: { nome: 'Treinos concluídos', unidade: 'treinos' },
+    estudo: { nome: 'Horas de estudo', unidade: 'h' },
+    rotina: { nome: 'Vezes que cumpri um hábito', unidade: 'vezes' },
+    peso: { nome: 'Peso do corpo', unidade: 'kg' },
+    reserva: { nome: 'Dinheiro guardado na reserva', unidade: 'R$' },
+  };
+  function valorMeta(m, { e, treino, fin }) {
+    const dentro = (d) => d >= m.inicio && d <= m.fim;
+    switch (m.fonte) {
+      case 'treinos': return treino.sessoes.filter((s) => dentro(s.dia)).length;
+      case 'estudo': return C.sum(e.estudos.filter((x) => dentro(x.dia) && (!m.ref || x.materia === m.ref)), (x) => x.min) / 60;
+      case 'rotina': {
+        const h = e.habitos.find((x) => x.id === m.ref);
+        if (!h) return 0;
+        let n = 0;
+        for (let d = m.inicio > h.desde ? m.inicio : h.desde; d <= m.fim && d <= hoje(); d = soma(d, 1)) if (valeNoDia(h, d) && feito(e, h, d, treino)) n++;
+        return n;
+      }
+      case 'peso': return treino.pesos.at(-1)?.kg ?? null;
+      case 'reserva': return fin ? fin.reserva / 100 : null;
+      default: return m.valor ?? m.base ?? 0;
+    }
+  }
+  function andamento(m, ctx, dia = hoje()) {
+    const valor = valorMeta(m, ctx), base = m.base ?? 0, vao = m.alvo - base;
+    if (valor == null) return { valor, pct: 0, tempo: 0, estado: 'sem-dados' };
+    const pct = vao ? Math.max(0, Math.min(1, (valor - base) / vao)) : valor >= m.alvo ? 1 : 0;
+    const tempo = Math.max(0, Math.min(1, (dias(m.inicio, dia) + 1) / (dias(m.inicio, m.fim) + 1)));
+    const estado = pct >= 1 ? 'concluida' : dia < m.inicio ? 'futura' : dia > m.fim ? 'encerrada' : pct >= tempo ? 'ritmo' : 'atras';
+    return { valor, pct, tempo, estado, esperado: base + vao * tempo };
+  }
+
+  // ---------- trazer dos apps originais e backup ----------
+  async function originais() {
+    let fin = null, treino = null;
+    const erros = [];
+    try { fin = lerFin(ORIGEM.fin); } catch (err) { erros.push(err.message); }
+    try { const d = await lerTreino(ORIGEM.db); treino = d && conferirTreino(d); } catch (err) { erros.push(err.message); }
+    return { fin, treino, erros };
+  }
+  async function backup(e) {
+    return { app: 'norte', version: 1, criado: new Date().toISOString(), norte: e, treino: await lerTreino(), financas: lerFin() };
+  }
+  // Reconhece um backup do Norte ou de um dos apps originais. Confere tudo antes de devolver.
+  function lerArquivo(j) {
+    if (j?.app === 'norte') {
+      if (j.version !== 1) throw new Error('feito por uma versão mais nova do Norte');
+      return { norte: conferir(j.norte), treino: j.treino && conferirTreino(j.treino), fin: j.financas && S.read(j.financas).data };
+    }
+    if (j?.format === FORMATO_TREINO) return { treino: conferirTreino(j) };
+    if (typeof j?.format === 'string' && j.format.includes('encrypted')) throw new Error('esse backup do treino tem senha. Abra Treino → Celular → Backup e restaure por lá');
+    if (Array.isArray(j?.bills)) return { fin: S.read(j).data };
+    throw new Error('não reconheci esse arquivo');
+  }
+
+  root.Norte = {
+    CHAVE, FIN, FONTES, hoje, data, soma, semana, dias, novoId, vazio, carregar, gravar, aviso: () => aviso,
+    lerTreino, gravarTreino, resumoTreino, linhas, lerFin, gravarFin, resumoFin,
+    minutosNoDia, doDia, sequencia, valorMeta, andamento, originais, backup, lerArquivo,
+  };
+})(window);
