@@ -20,6 +20,10 @@ Os três apps ficam no mesmo endereço, então o celular os trata como um só si
 
 Tudo aqui dentro é público quando publicado. Nunca coloque dados reais nesta pasta.
 
+## Arquivo de plano
+
+Em Ajustes, *Importar* também aceita `{"app": "norte-plano", "version": 1, "titulo", "inicio", "horasSemana", "metas": [], "materias": [], "habitos": []}`. A pessoa escolhe o que entra e nada é substituído. Itens com `"marcado": true` já vêm escolhidos.
+
 ## Créditos
 
 - Letra: [Mona Sans](https://github.com/github/mona-sans), do GitHub, licença SIL OFL 1.1 (`fontes/mona-sans-OFL.txt`).

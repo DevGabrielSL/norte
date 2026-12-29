@@ -18,14 +18,19 @@
 
   // ---------- estado próprio ----------
   const vazio = () => ({ version: 1, habitos: [], feitos: {}, materias: [], estudos: [], cronometro: null, metas: [] });
+  // rascunho: meta ainda sem número ou prazo; aparece no app, mas não conta como atraso
+  const metaOk = (m) => typeof m.nome === 'string' && (m.rascunho
+    ? [m.inicio, m.fim].every((d) => d == null || C.isDate(d)) && (m.alvo == null || Number.isFinite(m.alvo))
+    : C.isDate(m.inicio) && C.isDate(m.fim) && Number.isFinite(m.alvo)) && (m.marcos == null || (Array.isArray(m.marcos) && m.marcos.every((x) => C.isDate(x?.dia) && Number.isFinite(x.valor))));
   function conferir(e) {
     if (!e || e.version !== 1 || !e.feitos || typeof e.feitos !== 'object') throw new Error('formato não reconhecido');
     for (const l of ['habitos', 'materias', 'estudos', 'metas']) {
       if (!Array.isArray(e[l]) || e[l].some((x) => !x || typeof x.id !== 'string')) throw new Error(`lista “${l}” inválida`);
     }
-    if (e.habitos.some((h) => typeof h.nome !== 'string' || !Array.isArray(h.dias) || !C.isDate(h.desde))) throw new Error('hábito inválido');
+    if (e.habitos.some((h) => typeof h.nome !== 'string' || !Array.isArray(h.dias) || !C.isDate(h.desde) || (h.vezes != null && !(h.vezes >= 1 && h.vezes <= 7)) || (h.mes != null && !(h.mes >= 1 && h.mes <= 4)))) throw new Error('hábito inválido');
     if (e.estudos.some((x) => !C.isDate(x.dia) || !(x.min > 0))) throw new Error('registro de estudo inválido');
-    if (e.metas.some((m) => typeof m.nome !== 'string' || !C.isDate(m.inicio) || !C.isDate(m.fim) || !Number.isFinite(m.alvo))) throw new Error('meta inválida');
+    if (e.metas.some((m) => !metaOk(m))) throw new Error('meta inválida');
+    if ((e.horasSemana != null && !(e.horasSemana >= 0)) || (e.horasDesde != null && !C.isDate(e.horasDesde))) throw new Error('alvo de estudo inválido');
     return e;
   }
   let aviso = null;
@@ -129,13 +134,23 @@
 
   // ---------- rotina ----------
   const minutosNoDia = (e, dia) => C.sum(e.estudos.filter((x) => x.dia === dia), (x) => x.min);
-  const valeNoDia = (h, dia) => h.desde <= dia && (!h.ate || dia < h.ate) && h.dias.includes(data(dia).getDay());
+  const valeNoDia = (h, dia) => h.desde <= dia && (!h.ate || dia < h.ate) && h.dias.includes(data(dia).getDay()) && (!h.mes || Math.ceil(Number(dia.slice(8)) / 7) === h.mes);
   function feito(e, h, dia, treino) {
     if (h.tipo === 'treino') return treino.sessoes.some((s) => s.dia === dia);
     if (h.tipo === 'estudo') return minutosNoDia(e, dia) >= h.min;
     return !!e.feitos[dia]?.[h.id];
   }
-  const doDia = (e, dia, treino) => e.habitos.filter((h) => valeNoDia(h, dia)).map((h) => ({ h, ok: feito(e, h, dia, treino) }));
+  // hábito de X vezes por semana: só vira obrigação quando os dias que restam são a conta exata
+  function daSemana(e, h, dia, treino) {
+    const ini = semana(dia);
+    return [0, 1, 2, 3, 4, 5, 6].filter((i) => { const d = soma(ini, i); return valeNoDia(h, d) && feito(e, h, d, treino); }).length;
+  }
+  const doDia = (e, dia, treino) => e.habitos.filter((h) => valeNoDia(h, dia)).map((h) => {
+    const ok = feito(e, h, dia, treino);
+    if (!h.vezes) return { h, ok };
+    const n = daSemana(e, h, dia, treino);
+    return { h, ok, n, opcional: !ok && h.vezes - n <= 6 - dias(semana(dia), dia) };
+  });
   function sequencia(e, h, treino, ref = hoje()) {
     let n = 0;
     for (let d = ref; d >= h.desde; d = soma(d, -1)) {
@@ -173,12 +188,16 @@
     }
   }
   function andamento(m, ctx, dia = hoje()) {
+    if (m.rascunho) return { valor: null, pct: 0, tempo: 0, estado: 'rascunho' };
     const valor = valorMeta(m, ctx), base = m.base ?? 0, vao = m.alvo - base;
-    if (valor == null) return { valor, pct: 0, tempo: 0, estado: 'sem-dados' };
+    if (valor == null) return { valor, pct: 0, tempo: 0, estado: dia < m.inicio ? 'futura' : 'sem-dados', proximo: m.marcos?.find((x) => x.dia >= dia) };
     const pct = vao ? Math.max(0, Math.min(1, (valor - base) / vao)) : valor >= m.alvo ? 1 : 0;
-    const tempo = Math.max(0, Math.min(1, (dias(m.inicio, dia) + 1) / (dias(m.inicio, m.fim) + 1)));
+    // com marcos, o esperado é o último marco vencido; sem marcos, cresce igual todo dia
+    const passou = m.marcos?.filter((x) => x.dia < dia).at(-1), proximo = m.marcos?.find((x) => x.dia >= dia);
+    const tempo = m.marcos?.length ? (passou ? Math.max(0, Math.min(1, (passou.valor - base) / vao)) : 0)
+      : Math.max(0, Math.min(1, (dias(m.inicio, dia) + 1) / (dias(m.inicio, m.fim) + 1)));
     const estado = pct >= 1 ? 'concluida' : dia < m.inicio ? 'futura' : dia > m.fim ? 'encerrada' : pct >= tempo ? 'ritmo' : 'atras';
-    return { valor, pct, tempo, estado, esperado: base + vao * tempo };
+    return { valor, pct, tempo, estado, proximo, esperado: base + vao * tempo };
   }
 
   // ---------- trazer dos apps originais e backup ----------
@@ -192,8 +211,22 @@
   async function backup(e) {
     return { app: 'norte', version: 1, criado: new Date().toISOString(), norte: e, treino: await lerTreino(), financas: lerFin() };
   }
+  // Plano: uma lista de metas, hábitos e matérias para escolher. Só acrescenta, nunca substitui.
+  function conferirPlano(p) {
+    const texto = (s) => typeof s === 'string' && s.trim() && s.length <= 80;
+    for (const l of ['metas', 'habitos', 'materias']) if (!Array.isArray(p[l]) || p[l].some((x) => !x || !texto(x.nome))) throw new Error(`lista “${l}” do plano inválida`);
+    if (p.metas.some((m) => !metaOk(m) || !FONTES[m.fonte])) throw new Error('o plano tem uma meta inválida');
+    if (p.habitos.some((h) => !Array.isArray(h.dias) || !h.dias.length || h.dias.some((d) => !(d >= 0 && d <= 6)) || !['manual', 'treino', 'estudo'].includes(h.tipo))) throw new Error('o plano tem um hábito inválido');
+    if (p.horasSemana != null && !(p.horasSemana > 0 && p.horasSemana <= 100)) throw new Error('as horas de estudo do plano são inválidas');
+    if (p.inicio != null && !C.isDate(p.inicio)) throw new Error('a data de início do plano é inválida');
+    return p;
+  }
   // Reconhece um backup do Norte ou de um dos apps originais. Confere tudo antes de devolver.
   function lerArquivo(j) {
+    if (j?.app === 'norte-plano') {
+      if (j.version !== 1) throw new Error('feito por uma versão mais nova do Norte');
+      return { plano: conferirPlano(j) };
+    }
     if (j?.app === 'norte') {
       if (j.version !== 1) throw new Error('feito por uma versão mais nova do Norte');
       return { norte: conferir(j.norte), treino: j.treino && conferirTreino(j.treino), fin: j.financas && S.read(j.financas).data };
