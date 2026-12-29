@@ -35,7 +35,7 @@
     if (t == null) return vazio();
     try { return conferir(JSON.parse(t)); } catch (err) {
       localStorage.setItem(CHAVE + '-danificado', t);
-      aviso = `Não consegui abrir a rotina, os estudos e as metas (${err instanceof SyntaxError ? 'arquivo danificado' : err.message}). Guardei uma cópia do que havia; restaure um backup em Dados.`;
+      aviso = `Não consegui abrir a rotina, os estudos e as metas (${err instanceof SyntaxError ? 'arquivo danificado' : err.message}). Guardei uma cópia do que havia; restaure um backup em Ajustes.`;
       return vazio();
     }
   }

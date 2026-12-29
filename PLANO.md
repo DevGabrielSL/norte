@@ -7,6 +7,7 @@
 - Estudo com cronômetro, registro manual e alvo semanal por matéria.
 - Metas que se atualizam com treinos, estudo, hábitos, peso ou reserva, ou com um número informado à mão.
 - Backup único com tudo.
+- Visual próprio: a paisagem muda com a hora do dia, cada hábito feito acende uma luz no lago e as metas viram subidas de montanha.
 
 ## Próximos passos
 

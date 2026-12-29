@@ -1,20 +1,46 @@
-/* Ajustes da cópia das finanças dentro do Norte: cores e letra do app,
-   e o menu do módulo em cima, porque embaixo fica o menu principal. */
-@font-face { font-family: Barlow; font-weight: 400; src: url(fontes/barlow-latin-400.woff2) format('woff2'); }
-@font-face { font-family: Barlow; font-weight: 600 700; src: url(fontes/barlow-latin-600.woff2) format('woff2'); }
-:root { --font: Barlow, system-ui, sans-serif; }
-:root[data-theme="dark"] {
-  --bg: #0b0716; --surface: #170d2a; --surface-2: #1e1236; --surface-3: #2a1342;
-  --text: #fff4e6; --muted: #bfaed3; --faint: #8f7fa6;
-  --accent: #7cf29a; --accent-2: #1ee8d6; --ok: #7cf29a; --warn: #ffc54d;
+/* Roupa do Norte para a cópia das finanças: mesma letra, mesmas superfícies e a luz da hora. */
+@font-face { font-family: 'Mona Sans'; font-weight: 200 900; font-stretch: 75% 125%; src: url(fontes/mona-sans-latin.woff2) format('woff2'); font-display: swap; }
+:root { --chao: #0d232c; --painel: #17323d; --luz: #ffd9a0; --font: 'Mona Sans', system-ui, sans-serif; --radius: 24px; }
+:root[data-theme] {
+  --bg: var(--chao); --surface: var(--painel); --surface-2: color-mix(in oklab, var(--painel) 90%, white); --surface-3: color-mix(in oklab, var(--painel) 82%, white);
+  --text: #f3f6f4; --muted: color-mix(in oklab, #f3f6f4 68%, var(--chao)); --faint: color-mix(in oklab, #f3f6f4 58%, var(--chao));
+  --line: rgb(255 255 255 / .08); --line-strong: rgb(255 255 255 / .15); --hover: rgb(255 255 255 / .03); --chart-open: rgb(255 255 255 / .2);
+  --accent: var(--luz); --accent-2: color-mix(in oklab, var(--luz) 72%, var(--painel)); --ok: #a9e3b4; --warn: #ffd08a; --danger: #ffab98; color-scheme: dark;
 }
-:root[data-theme="dark"] body { background: var(--bg); }
-.hero { background: linear-gradient(140deg, #123b34 0%, #16303a 55%, #1c1535 100%); box-shadow: none; }
-.btn.primary, .fab { color: #0b0716; }
-.fab { bottom: 18px; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
+:root[data-theme] body { background: var(--chao); -webkit-font-smoothing: antialiased; }
+#themeBtn { display: none; }
+.hero { background: var(--painel) !important; box-shadow: none; border: 0; }
+.btn.primary, .fab { background: var(--luz) !important; color: #0b171d !important; box-shadow: none; }
+.btn { min-height: 48px; border-radius: 16px; font-weight: 600; transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
+.btn:active, .fab:active { transform: scale(.955); }
+.fab { bottom: 18px; box-shadow: 0 12px 30px rgb(0 0 0 / .35); }
 .toast { bottom: 88px; }
-.nav { top: 0; bottom: auto; padding: 4px 12px; border-top: 0; border-bottom: 1px solid var(--line-strong); background: var(--bg); }
-.nav button { flex-direction: row; gap: 6px; min-height: 38px; font-size: 13.5px; }
-.nav button svg { width: 17px; height: 17px; }
-.app { padding-top: 54px; padding-bottom: 110px; }
+dialog { background: color-mix(in oklab, var(--painel) 82%, var(--chao)) !important; border: 0 !important; }
+dialog[open] { animation: janela .5s cubic-bezier(.32, .72, 0, 1); }
+dialog::backdrop { background: color-mix(in oklab, var(--chao) 66%, transparent) !important; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+@keyframes janela { from { transform: translateY(100%); } }
+/* o menu do módulo fica em cima: embaixo está o menu do Norte */
+.nav { top: 0; bottom: auto; padding: 6px 10px; border: 0; background: color-mix(in oklab, var(--chao) 82%, transparent) !important; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.nav button { min-height: 44px; font-size: 14.5px; font-weight: 560; border-radius: 15px; }
+.nav button svg { display: none; }
+.app { padding-top: 64px; padding-bottom: 110px; }
 .brand { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+*, *::before, *::after { font-variant-numeric: normal !important; } /* os tabulares desta fonte têm zero cortado */
+.group { --c: var(--luz) !important; }
+.group-head .dot { box-shadow: none !important; }
+.group-head h2, .sec-title, .month-box-title { text-transform: none !important; letter-spacing: -.01em !important; font-size: 17px !important; color: var(--text) !important; }
+.group-head small { font-size: 14px; color: var(--muted); }
+.hero { --ok: #a9e3b4 !important; --danger: #ffab98 !important; }
+.hero::before, .hero::after { display: none; }
+.hero-stats strong { font-size: 17px; }
+.hero-stats .delta { font-size: 12.5px; color: var(--muted); }
+.toast { background: var(--text); color: #0b171d; }
+.toast button { color: #0b171d; text-decoration: underline; }
+.check .box svg { color: #0b171d; }
+.seg, .segmented { border: 0; }
+.ring-fg { stroke: var(--luz) !important; filter: none !important; }
+.seg button, .tabs button { font-size: 14.5px; }
+:root[data-theme] { --real: var(--luz); --below: #ffab98; }
+.tabs button.active b { color: #0b171d; }
+@media (max-width: 360px) { .tabs { overflow-x: auto; scrollbar-width: none; } .tabs button { padding-inline: 9px; font-size: 13.5px; } }

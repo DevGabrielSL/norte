@@ -1,8 +1,74 @@
-/* Ajustes da cópia do treino dentro do Norte: o menu do módulo sobe,
-   porque embaixo fica o menu principal. */
-nav.fixed.bottom-0 { top: 0; bottom: auto; padding: 4px 12px; border-top: 0; border-bottom: 1px solid rgba(255, 255, 255, .1); background: #0b0716; }
-nav.fixed.bottom-0 button { flex-direction: row; justify-content: center; gap: 6px; padding: 10px 0; }
-nav.fixed.bottom-0 button svg { width: 16px; height: 16px; }
-nav.fixed.bottom-0 button > span[class*="-top-2"] { top: auto; bottom: -5px; }
-#root:has(nav.fixed.bottom-0) { padding-top: 46px; }
-#root:has(nav.fixed.bottom-0) header.sticky { top: 46px; }
+/* Roupa do Norte para a cópia do treino: mesma letra, mesmas superfícies e a
+   luz da hora. A arte do jogo continua, com a cor assentada na paleta. */
+@font-face { font-family: 'Mona Sans'; font-weight: 200 900; font-stretch: 75% 125%; src: url(fontes/mona-sans-latin.woff2) format('woff2'); font-display: swap; }
+:root, :host {
+  --chao: #0d232c; --painel: #17323d; --luz: #ffd9a0;
+  --font-display: 'Mona Sans', system-ui, sans-serif; --font-hud: 'Mona Sans', system-ui, sans-serif; --font-body: 'Mona Sans', system-ui, sans-serif;
+  --color-night: var(--chao); --color-dusk: var(--painel); --color-plum: color-mix(in oklab, var(--painel) 82%, white);
+  --color-pink: var(--luz); --color-flame: color-mix(in oklab, var(--luz) 84%, #ff8a5c); --color-gold: color-mix(in oklab, var(--luz) 70%, white);
+  --color-aqua: color-mix(in oklab, var(--luz) 34%, #dfeaf0); --color-violet: color-mix(in oklab, var(--painel) 55%, #a9c3d6);
+  --color-cream: #f3f6f4; --color-haze: color-mix(in oklab, #f3f6f4 68%, var(--chao)); --color-cash: #a9e3b4;
+}
+html, body { background: var(--chao) !important; }
+body { font-family: 'Mona Sans', system-ui, sans-serif; color: #f3f6f4; -webkit-font-smoothing: antialiased; }
+
+/* letra: sem caixa-alta e sem letras espaçadas */
+.uppercase, .hud-label, .chip, .btn-sunset, .font-hud { text-transform: none !important; letter-spacing: 0 !important; }
+.hud-label { font-size: .82rem; font-weight: 560; }
+.chip { font-weight: 560; font-size: .84rem; }
+.font-display { font-weight: 660; font-stretch: 108%; letter-spacing: -.035em !important; line-height: 1.02; }
+.num { font-variant-numeric: normal; }
+.text-\[9px\], .text-\[10px\] { font-size: 11.5px !important; }
+.text-\[11px\] { font-size: 12.5px !important; }
+.text-\[12px\] { font-size: 13px !important; }
+.text-\[2\.6rem\] { font-size: 2.15rem !important; }
+
+/* superfícies planas */
+.panel { background: var(--painel) !important; border: 0 !important; border-radius: 26px !important; box-shadow: none !important; }
+[class*="shadow-["], [class*="drop-shadow-["] { box-shadow: none !important; filter: none; }
+.cut { clip-path: none !important; }
+.border-aqua\/80 { border-color: transparent !important; }
+[class*="rounded-[22px]"] { border-radius: 28px !important; }
+.btn-sunset { background: var(--luz) !important; color: #0b171d !important; box-shadow: none !important; border-radius: 18px !important; font-weight: 640; font-stretch: 104%; letter-spacing: -.01em !important; transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
+.btn-sunset:active { transform: scale(.965); }
+.shine::after { display: none; }
+.duotone-wrap::after { background: linear-gradient(color-mix(in oklab, var(--chao) 12%, transparent), transparent 40%, color-mix(in oklab, var(--chao) 88%, transparent)); }
+.duotone, #root img { filter: saturate(.62) contrast(1.02) brightness(.96); }
+
+/* o menu do módulo fica em cima: embaixo está o menu do Norte */
+nav.fixed.bottom-0 { top: 0; bottom: auto; padding: 6px 10px; border: 0; background: color-mix(in oklab, var(--chao) 82%, transparent) !important; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+nav.fixed.bottom-0 button { min-height: 44px; justify-content: center; border-radius: 15px; font-size: 14.5px; font-weight: 560; }
+nav.fixed.bottom-0 button > span:has(svg) { display: none; }
+nav.fixed.bottom-0 button > span { font-size: 14.5px !important; }
+nav.fixed.bottom-0 button > span[class*="-top-2"] { top: auto; bottom: 2px; box-shadow: none !important; }
+#root:has(nav.fixed.bottom-0) { padding-top: 56px; }
+#root:has(nav.fixed.bottom-0) header.sticky { top: 56px; }
+
+/* desenhos do mapa e da cidade: as cores fixas viram as da hora */
+[fill="#ff2e93"] { fill: var(--color-pink); } [stroke="#ff2e93"] { stroke: var(--color-pink); } [stop-color="#ff2e93"] { stop-color: var(--color-pink); }
+[fill="#1ee8d6"] { fill: var(--color-aqua); } [stroke="#1ee8d6"] { stroke: var(--color-aqua); } [stop-color="#1ee8d6"] { stop-color: var(--color-aqua); }
+[fill="#ffc54d"] { fill: var(--color-gold); } [stroke="#ffc54d"] { stroke: var(--color-gold); } [stop-color="#ffc54d"], [stop-color="#ffe08a"] { stop-color: var(--color-gold); }
+[stroke="#ff6b3d"] { stroke: var(--color-flame); } [stop-color="#ff6b3d"] { stop-color: var(--color-flame); }
+[fill="#0b0716"], [fill="#07040f"], [fill="#120a22"], [fill="#1a0620"] { fill: var(--chao); } [stroke="#0b0716"] { stroke: var(--chao); }
+[stop-color="#0b0716"], [stop-color="#140a22"] { stop-color: var(--chao); } [stop-color="#2a1342"], [stop-color="#1d1030"], [stop-color="#2a0f4a"] { stop-color: var(--painel); }
+[stop-color="#123a5a"] { stop-color: color-mix(in oklab, var(--ceu1, #3a80b4) 45%, var(--chao)); }
+.sky { background: linear-gradient(color-mix(in oklab, var(--ceu1, var(--painel)) 22%, var(--chao)), var(--chao) 340px) !important; }
+.sky::after, .title-slash::before { display: none; }
+.sunset-text { background: none !important; color: #f3f6f4 !important; filter: none !important; text-shadow: 0 2px 22px color-mix(in oklab, var(--chao) 70%, transparent); }
+[class*="text-shadow"], .font-display { text-shadow: none; }
+.duotone-wrap .font-display, .duotone-wrap ~ * .font-display, .sunset-text { text-shadow: 0 1px 16px var(--chao); }
+.title-slash { font-size: 1.35rem !important; white-space: nowrap; font-stretch: 104%; }
+svg text { font-family: 'Mona Sans', system-ui, sans-serif !important; font-stretch: 84%; font-weight: 640; letter-spacing: 0 !important; text-transform: none; }
+/* degradês de duas cores viram a luz da hora, lisa */
+.bg-gradient-to-r[class*="from-"]:not([class*="inset"]), .bg-gradient-to-br[class*="from-"]:not([class*="inset"]) { background-image: linear-gradient(var(--luz), var(--luz)) !important; }
+.bg-gradient-to-br[class*="from-"]:has(> svg:only-child) { background-image: none !important; background-color: color-mix(in oklab, var(--luz) 20%, var(--painel)) !important; color: var(--luz) !important; }
+.bg-gradient-to-br[class*="from-"] > svg:only-child { color: var(--luz) !important; }
+[fill="#bfaed3"] { fill: var(--color-haze); } [stroke="#bfaed3"] { stroke: var(--color-haze); }
+[fill="#7cf29a"] { fill: var(--color-cash); } [stroke="#7cf29a"] { stroke: var(--color-cash); }
+[fill="#8d5cff"] { fill: var(--color-violet); } [stroke="#8d5cff"] { stroke: var(--color-violet); } [stop-color="#8d5cff"], [stop-color="#4b2a99"] { stop-color: var(--color-violet); }
+[fill="#2a1342"], [fill="#170d2a"], [fill="#1a0b30"], [fill="#1a1226"], [fill="#4b2a99"], [fill="#2a0f4a"], [fill="#0d2a2a"], [fill="#3a0f3f"], [fill="#5a4b73"] { fill: color-mix(in oklab, var(--painel) 88%, white); }
+header.sticky { background: var(--chao) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.title-slash { font-size: 1.25rem !important; }
+:has(> .title-slash) { column-gap: 12px; }
+[class*="bg-[radial-gradient(80%_50%"] { background: linear-gradient(color-mix(in oklab, var(--ceu1, var(--painel)) 80%, var(--chao)), color-mix(in oklab, var(--ceu2, var(--painel)) 55%, var(--chao)) 72%, var(--chao)) !important; }
+[class*="bg-[radial-gradient(40%_30%"] { display: none; }

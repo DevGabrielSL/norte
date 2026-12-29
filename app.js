@@ -1,37 +1,12 @@
 'use strict';
 // Telas do Norte: Hoje, Estudo, Metas e Dados. Treino e Finanças abrem as cópias dos apps em quadros próprios.
 const N = window.Norte, C = window.ContasCore;
+const { h, filhos, icone, rola, janela, fechar, confirmar, avisar, calmo } = window.UI;
 const $ = (id) => document.getElementById(id);
 const DIA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const DIA1 = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const TODOS = [0, 1, 2, 3, 4, 5, 6];
-
-// Cria elementos sem interpretar texto como HTML.
-const SVG = 'http://www.w3.org/2000/svg';
-function h(tag, props = {}, ...filhos) {
-  const [t, ns] = tag.startsWith('svg:') ? [tag.slice(4), true] : [tag, false];
-  const el = ns ? document.createElementNS(SVG, t) : document.createElement(t);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'css') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
-    else if (!ns && k in el && k !== 'list') el[k] = v;
-    else el.setAttribute(k === 'className' ? 'class' : k, v === true ? '' : v);
-  }
-  el.append(...filhos.flat(Infinity).filter((x) => x != null && x !== false));
-  return el;
-}
-const ICONES = {
-  hoje: 'M3 18h18M7 18a5 5 0 0 1 10 0M12 4v4M4.5 9.5l2 2M19.5 9.5l-2 2',
-  treino: 'M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12',
-  financas: 'M4 7h15a1 1 0 0 1 1 1v11H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12v3M16 13.5h.01',
-  estudo: 'M12 6c-2-1.6-5-2-8-1.6V19c3-.4 6 0 8 1.6 2-1.6 5-2 8-1.6V4.4c-3-.4-6 0-8 1.6zM12 6v14.5',
-  metas: 'M5 21V4M5 4h12l-2.5 4L17 12H5',
-  mais: 'M12 5v14M5 12h14', seta: 'M9 5l7 7-7 7', ok: 'M5 12.5l4.5 4.5L19 7.5',
-  dados: 'M12 3v11M8 10l4 4 4-4M4 20h16', fechar: 'M6 6l12 12M18 6L6 18',
-};
-const icone = (n) => h('svg:svg', { viewBox: '0 0 24 24', class: 'ic', 'aria-hidden': 'true' }, h('svg:path', { d: ICONES[n] }));
 
 // ---------- textos ----------
 const reais = (c) => (c == null ? 'sem valor' : (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
@@ -57,7 +32,7 @@ function lerNum(t) {
 // ---------- estado ----------
 let e = N.carregar();
 let treino = N.resumoTreino(null), fin = null, erroFin = null;
-let dia = N.hoje(), diaAberto = N.hoje(), area = null;
+let dia = N.hoje(), diaAberto = N.hoje(), area = null, ajustando = false;
 function mudar(fn, msg) {
   fn();
   try { N.gravar(e); } catch { avisar('Não consegui salvar: o armazenamento do celular está cheio.'); return; }
@@ -71,30 +46,49 @@ async function atualizar() {
   try { fin = N.resumoFin(N.lerFin()); erroFin = null; } catch (err) { fin = null; erroFin = err.message; }
   desenhar();
 }
-let tAviso;
-function avisar(msg) {
-  $('aviso').textContent = msg;
-  $('aviso').hidden = false;
-  clearTimeout(tAviso);
-  tAviso = setTimeout(() => { $('aviso').hidden = true; }, 5000);
+// ---------- paisagem ----------
+const cena = window.NorteCena.criar($('cena'));
+const horaTeste = Number(new URLSearchParams(location.search).get('hora') || NaN); // ?hora=19 mostra outra hora
+const FIXA = 'norte-paisagem-parada';
+const CAMERA = { hoje: { x: 0, y: 0, z: 1.22, D: .46 }, estudo: { x: .5, y: -.02, z: 1.75, D: .30 }, metas: { x: .1, y: .30, z: 1.75, D: .20 }, dados: { x: -.4, y: .5, z: 1.05, D: .2 } };
+let cores = {};
+function aplicarHora() {
+  const d = new Date(), hr = Number.isNaN(horaTeste) ? d.getHours() + d.getMinutes() / 60 : horaTeste;
+  const p = window.NorteCena.paleta(hr), css = window.NorteCena.css;
+  cores = { '--chao': css(p.chao), '--painel': css(p.painel), '--luz': css(p.luz), '--ceu1': css(p.zenite), '--ceu2': css(p.horizonte) };
+  cena?.hora(hr);
+  pintar(document.documentElement);
+  for (const q of $('modulos').children) if (q.contentDocument?.documentElement) pintar(q.contentDocument.documentElement);
+  document.querySelector('meta[name="theme-color"]').content = area in MODULOS ? cores['--chao'] : cores['--ceu1'];
 }
+const pintar = (raiz) => { for (const [k, v] of Object.entries(cores)) raiz.style.setProperty(k, v); };
+let rolagem = 0;
+window.addEventListener('scroll', () => { rolagem ||= requestAnimationFrame(() => {
+  rolagem = 0;
+  const y = Math.max(0, scrollY), alt = $('cena').offsetHeight;
+  if (!calmo.matches) $('paisagem').style.transform = `translate3d(0, ${-y * .5}px, 0)`;
+  cena?.pausar(area in MODULOS || y > alt * 1.3);
+}); }, { passive: true });
 
 // ---------- navegação ----------
-const AREAS = [['hoje', 'Hoje'], ['treino', 'Treino'], ['financas', 'Finanças'], ['estudo', 'Estudo'], ['metas', 'Metas']];
+const AREAS = [['hoje', 'Hoje', 'sun-horizon'], ['treino', 'Treino', 'barbell'], ['financas', 'Finanças', 'wallet'], ['estudo', 'Estudo', 'book-open'], ['metas', 'Metas', 'mountains']];
 const MODULOS = { treino: 'treino/index.html', financas: 'financas/index.html' };
 const ir = (a) => { location.hash = a; };
-$('menu').append(...AREAS.map(([id, nome]) => h('button', { onclick: () => ir(id), 'data-area': id }, icone(id), h('span', {}, nome))));
+$('menu').append(h('i', { className: 'guia' }), ...AREAS.map(([id, nome, ic]) => h('button', { onclick: () => ir(id), 'data-area': id }, h('span', { className: 'par-ic' }, icone(ic), icone(ic + '-fill', 'cheia')), h('span', {}, nome))));
 function modulo(id) {
   let q = $('modulos').querySelector(`[data-area="${id}"]`);
   if (!q) {
-    q = h('iframe', { title: AREAS.find((a) => a[0] === id)[1], src: MODULOS[id], allow: 'screen-wake-lock; autoplay' });
+    q = h('iframe', { title: AREAS.find((a) => a[0] === id)[1], allow: 'screen-wake-lock; autoplay', className: 'abrindo' });
+    q.addEventListener('load', () => { pintar(q.contentDocument.documentElement); requestAnimationFrame(() => q.classList.remove('abrindo')); });
+    q.src = MODULOS[id];
     q.dataset.area = id;
     $('modulos').append(q);
   }
   return q;
 }
+let entrada;
 function abrirArea() {
-  const alvo = location.hash.slice(1);
+  const alvo = location.hash.slice(1), antes = area;
   area = AREAS.some((a) => a[0] === alvo) || alvo === 'dados' ? alvo : 'hoje';
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
   const mod = area in MODULOS;
@@ -102,39 +96,32 @@ function abrirArea() {
   for (const q of $('modulos').children) q.hidden = q.dataset.area !== area;
   $('modulos').hidden = !mod;
   $('tela').hidden = mod;
-  for (const b of $('menu').children) {
+  $('paisagem').hidden = mod;
+  const i = AREAS.findIndex((a) => a[0] === area);
+  $('menu').style.setProperty('--i', Math.max(0, i));
+  $('menu').classList.toggle('sem-guia', i < 0);
+  for (const b of $('menu').querySelectorAll('button')) {
     if (b.dataset.area === area) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  if (!mod) { window.scrollTo(0, 0); desenhar(); atualizar(); }
+  ajustando = false;
+  aplicarHora();
+  cena?.pausar(mod);
+  if (mod) return;
+  if (area !== antes) {
+    window.scrollTo(0, 0);
+    cena?.camera(CAMERA[area]);
+    $('tela').replaceChildren(); // tela nova entra em sequência; dentro da mesma tela, só o que mudou se move
+    $('tela').classList.add('entrando');
+    clearTimeout(entrada);
+    entrada = setTimeout(() => $('tela').classList.remove('entrando'), 1100);
+  }
+  desenhar(); atualizar();
 }
 function desenhar() {
   if (area in MODULOS) return;
   const aviso = N.aviso();
-  $('tela').className = 'tela-' + area;
-  $('tela').replaceChildren(...[aviso && h('p', { className: 'faixa' }, aviso), ...{ hoje: telaHoje, estudo: telaEstudo, metas: telaMetas, dados: telaDados }[area]()].filter(Boolean));
-}
-
-// ---------- janelas ----------
-// campos: elementos; salvar(): devolve um texto de erro ou nada quando deu certo
-function janela(titulo, campos, { salvar, rotulo = 'Salvar', excluir } = {}) {
-  const erro = h('p', { className: 'erro', role: 'alert', hidden: true });
-  const d = h('dialog', { 'aria-label': titulo },
-    h('form', { onsubmit: (ev) => {
-      ev.preventDefault();
-      const m = salvar?.();
-      erro.hidden = !m;
-      erro.textContent = m || '';
-      if (!m) d.close();
-    } },
-    h('div', { className: 'topo' }, h('h2', {}, titulo), h('button', { type: 'button', className: 'so-icone', 'aria-label': 'Fechar', onclick: () => d.close() }, icone('fechar'))),
-    campos, erro,
-    h('div', { className: 'acoes' },
-      excluir && h('button', { type: 'button', className: 'perigo', onclick: () => { if (excluir() !== false) d.close(); } }, 'Excluir'),
-      salvar && h('button', { className: 'cheio' }, rotulo))));
-  d.addEventListener('close', () => d.remove());
-  document.body.append(d);
-  d.showModal();
-  return d;
+  $('tela').className = $('tela').className.replace(/tela-\w+/g, '').trim() + ' tela-' + area;
+  filhos($('tela'), [aviso && h('p', { className: 'faixa' }, aviso), ...{ hoje: telaHoje, estudo: telaEstudo, metas: telaMetas, dados: telaDados }[area]()].flat(Infinity).filter(Boolean));
 }
 const campo = (rotulo, el, dica) => h('label', { className: 'campo' }, h('span', {}, rotulo), el, dica && h('small', {}, dica));
 const texto = (value, extra = {}) => h('input', { value: value ?? '', maxLength: 60, autocomplete: 'off', ...extra });
@@ -142,139 +129,192 @@ const numero = (value, extra = {}) => texto(value == null ? '' : String(value).r
 const escolha = (ops, valor, onchange) => { const s = h('select', { onchange }, ops.map(([v, t]) => new Option(t, v))); s.value = valor; return s; };
 
 // ---------- Hoje ----------
-function sol(pct, legenda) {
-  const g = h('svg:svg', { viewBox: '0 0 360 118', class: 'sol', role: 'img', 'aria-label': legenda },
-    h('svg:defs', {},
-      h('svg:linearGradient', { id: 'gsol', x1: 0, y1: 0, x2: 0, y2: 1 }, h('svg:stop', { offset: 0, 'stop-color': '#ffe08a' }), h('svg:stop', { offset: 1, 'stop-color': '#ff2e93' })),
-      h('svg:clipPath', { id: 'ceu' }, h('svg:rect', { x: 0, y: 0, width: 360, height: 106 }))),
-    h('svg:g', { 'clip-path': 'url(#ceu)' }, h('svg:circle', { cx: 180, cy: 142 - pct * 84, r: 44, fill: 'url(#gsol)' })),
-    h('svg:path', { d: 'M8 106h344', stroke: '#ffc54d', 'stroke-width': 2, 'stroke-linecap': 'round' }),
-    h('svg:path', { d: 'M120 112h120M150 117h60', stroke: '#ff6b3d', 'stroke-width': 1.5, 'stroke-linecap': 'round', opacity: .25 + pct * .75 }));
-  return g;
-}
 const SUGESTOES = [
-  { nome: 'Lavar a louça', dias: TODOS }, { nome: 'Arrumar a cama', dias: TODOS }, { nome: 'Limpar a casa', dias: [6] },
-  { nome: 'Lavar roupa', dias: [6] }, { nome: 'Levar o lixo', dias: [1, 3, 5] },
-  { nome: 'Treinar', dias: [1, 2, 4, 5], tipo: 'treino' }, { nome: 'Estudar', dias: [1, 2, 3, 4, 5], tipo: 'estudo', min: 30 },
+  { nome: 'Lavar a louça', dias: TODOS, icone: 'fork-knife' }, { nome: 'Arrumar a cama', dias: TODOS, icone: 'bed' }, { nome: 'Limpar a casa', dias: [6], icone: 'broom' },
+  { nome: 'Lavar roupa', dias: [6], icone: 'washing-machine' }, { nome: 'Levar o lixo', dias: [1, 3, 5], icone: 'trash' },
+  { nome: 'Treinar', dias: [1, 2, 4, 5], tipo: 'treino', icone: 'barbell' }, { nome: 'Estudar', dias: [1, 2, 3, 4, 5], tipo: 'estudo', min: 30, icone: 'book-open' },
 ];
+// ícone sugerido pelo nome, enquanto a pessoa não escolhe um
+const PISTAS = [[/lou[çc]a|cozinh|jantar|almo[çc]o|comer/i, 'fork-knife'], [/cama|dormir|sono/i, 'bed'], [/roupa/i, 'washing-machine'], [/lixo/i, 'trash'], [/limp|casa|varrer|faxina|arrum/i, 'broom'], [/trein|academia|muscula/i, 'barbell'], [/estud|ler|leitura|livro|curso|ingl[êe]s/i, 'book-open'], [/[áa]gua/i, 'drop'], [/corr/i, 'person-simple-run'], [/caminh|andar/i, 'person-simple-walk'], [/rem[ée]dio|vitamina/i, 'pill'], [/planta|regar/i, 'plant'], [/cachorr|pet|gato/i, 'dog'], [/mercado|compras/i, 'shopping-cart'], [/rezar|orar|ora[çc]|b[íi]blia|igreja/i, 'hands-praying'], [/medita/i, 'brain'], [/dente/i, 'tooth'], [/banho/i, 'shower'], [/banheiro/i, 'bathtub'], [/caf[ée]/i, 'coffee'], [/celular|tela/i, 'device-mobile-slash'], [/carro/i, 'car'], [/m[úu]sica|viol[ãa]o/i, 'music-note'], [/fruta|salada|dieta/i, 'carrot']];
+const ESCOLHAS = 'star fork-knife cooking-pot bed broom house-line washing-machine t-shirt trash bathtub barbell person-simple-run person-simple-walk heart drop carrot coffee pill shower tooth moon-stars sun book-open brain hands-praying music-note plant dog shopping-cart car device-mobile-slash'.split(' ');
+const iconeDe = (x) => (ESCOLHAS.includes(x.icone) ? x.icone : PISTAS.find(([r]) => r.test(x.nome))?.[1] ?? 'star');
+const ALGARISMOS = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'];
+const saudacao = () => { const x = new Date().getHours(); return x < 5 ? 'Boa madrugada' : x < 12 ? 'Bom dia' : x < 18 ? 'Boa tarde' : 'Boa noite'; };
+let antesPct = null;
 function telaHoje() {
-  const lista = N.doDia(e, dia, treino), ok = lista.filter((x) => x.ok).length, hj = N.hoje();
+  const lista = N.doDia(e, dia, treino), ok = lista.filter((x) => x.ok).length, hj = N.hoje(), resta = lista.length - ok;
   const pct = lista.length ? ok / lista.length : 0;
-  const legenda = !lista.length ? 'Nenhum hábito neste dia' : pct === 1 ? 'Dia completo' : `${ok} de ${lista.length} feitos`;
-  const d = N.data(dia), ini = N.semana(dia);
+  cena?.progresso(pct, ok, lista.length);
+  const d = N.data(dia), ini = N.semana(dia), temRotina = e.habitos.some((x) => !x.ate);
   const faltam = SUGESTOES.filter((s) => !e.habitos.some((x) => !x.ate && x.nome === s.nome));
+  const frase = !temRotina ? 'Monte sua rotina' : !lista.length ? 'Dia livre' : !resta ? 'Dia completo' : dia !== hj ? `${ok} de ${lista.length} feitos` : ok ? [resta === 1 ? 'Falta ' : 'Faltam ', rola(resta)] : saudacao();
+  const sob = !temRotina ? 'Toque no que você quer fazer todo dia ou toda semana.' : !lista.length ? 'Nenhum hábito marcado para este dia.' : !resta ? `${lista.length === 1 ? 'O hábito do dia está feito' : `Os ${lista.length < 10 ? ALGARISMOS[lista.length] : lista.length} hábitos estão feitos`}.`
+    : dia !== hj ? 'Toque para corrigir o que faltou marcar.' : ok ? `${ok} de ${lista.length} ${ok === 1 ? 'feito' : 'feitos'} hoje.` : `${plural(lista.length, 'hábito', 'hábitos')} para hoje. Cada um acende uma luz no lago.`;
+  if (antesPct?.dia === dia && antesPct.pct < 1 && pct === 1) navigator.vibrate?.([12, 60, 12, 60, 28]);
+  antesPct = { dia, pct };
   return [
-    h('header', { className: 'cab' },
-      h('div', {}, h('h1', {}, dia === hj ? 'Hoje' : DIA[d.getDay()]), h('p', {}, `${dia === hj ? DIA[d.getDay()] + ', ' : ''}${d.getDate()} de ${MES[d.getMonth()]}`)),
-      h('button', { className: 'so-icone', 'aria-label': 'Dados e backup', onclick: () => ir('dados') }, icone('dados'))),
-    sol(pct, legenda),
-    h('p', { className: 'legenda-sol' }, legenda),
-    h('div', { className: 'semana' },
-      h('button', { className: 'so-icone volta', 'aria-label': 'Semana anterior', onclick: () => { dia = N.soma(ini, -1); desenhar(); } }, icone('seta')),
+    h('header', { className: 'capa', k: 'capa' },
+      h('div', { className: 'capa-topo' },
+        h('p', {}, `${DIA[d.getDay()]}, ${d.getDate()} de ${MES[d.getMonth()]}`),
+        h('button', { className: 'redondo vidro', 'aria-label': 'Dados e ajustes', onclick: () => ir('dados') }, icone('sliders-horizontal'))),
+      h('div', { className: 'capa-base' }, h('h1', {}, frase), h('p', {}, sob))),
+    h('div', { className: 'semana', k: 'semana' },
+      h('button', { className: 'passo', 'aria-label': 'Semana anterior', onclick: () => { dia = N.soma(ini, -1); desenhar(); } }, icone('caret-left')),
       TODOS.map((i) => {
         const x = N.soma(ini, i), l = N.doDia(e, x, treino), f = l.filter((y) => y.ok).length;
-        return h('button', { disabled: x > hj, className: l.length && f === l.length ? 'cheia' : f ? 'meia' : '', 'aria-current': x === dia ? 'date' : null, 'aria-label': `${DIA[N.data(x).getDay()]} ${curta(x)}: ${f} de ${l.length}`, onclick: () => { dia = x; desenhar(); } },
-          h('span', {}, DIA1[N.data(x).getDay()]), h('b', {}, Number(x.slice(8))));
+        return h('button', { disabled: x > hj, className: 'dia' + (l.length && f === l.length ? ' completo' : ''), 'aria-current': x === dia ? 'date' : null, 'aria-label': `${DIA[N.data(x).getDay()]} ${curta(x)}: ${f} de ${l.length}`, onclick: () => { dia = x; desenhar(); } },
+          h('span', {}, DIA1[N.data(x).getDay()]), h('i', {}, h('u', { css: { '--p': l.length ? f / l.length : 0 } })), h('b', {}, String(Number(x.slice(8)))));
       }),
-      h('button', { className: 'so-icone', 'aria-label': 'Próxima semana', disabled: N.soma(ini, 7) > hj, onclick: () => { const p = N.soma(ini, 7); dia = N.soma(p, 6) > hj ? hj : p; desenhar(); } }, icone('seta'))),
-    h('section', {},
-      h('div', { className: 'topo' }, h('h2', {}, 'Rotina'), h('button', { className: 'leve', onclick: () => editarHabito() }, icone('mais'), 'Hábito')),
-      lista.length ? h('ul', { className: 'lista' }, lista.map(linhaHabito))
-        : h('p', { className: 'nada' }, e.habitos.some((x) => !x.ate) ? 'Nada marcado para este dia.' : 'Comece por aqui: toque no que faz parte da sua rotina. Dá para mudar os dias depois.'),
-      dia === hj && faltam.length && e.habitos.filter((x) => !x.ate).length < 4 ? h('div', { className: 'sugestoes' }, faltam.map((s) => h('button', { onclick: () => mudar(() => e.habitos.push(novoHabito(s)), `${s.nome}: ${quais(s.dias)}`) }, '+ ' + s.nome))) : null),
-    dia === hj ? [cartaoTreino(), cartaoFin(), cartaoEstudo(), cartaoMetas()] : h('button', { className: 'leve centro', onclick: () => { dia = hj; desenhar(); } }, 'Voltar para hoje'),
-  ].flat();
+      h('button', { className: 'passo', 'aria-label': 'Próxima semana', disabled: N.soma(ini, 7) > hj, onclick: () => { const p = N.soma(ini, 7); dia = N.soma(p, 6) > hj ? hj : p; desenhar(); } }, icone('caret-right'))),
+    h('section', { k: 'rotina', className: 'rotina' },
+      h('div', { className: 'topo' }, h('h2', {}, 'Rotina'), h('div', { className: 'par-bt' },
+        temRotina && lista.length ? h('button', { k: 'aj', className: 'leve', 'aria-pressed': String(ajustando), onclick: () => { ajustando = !ajustando; desenhar(); } }, ajustando ? 'Pronto' : 'Editar') : null,
+        h('button', { k: 'novo', className: 'redondo', 'aria-label': 'Novo hábito', onclick: () => editarHabito() }, icone('plus')))),
+      lista.length ? h('div', { className: 'pecas' + (ajustando ? ' ajustando' : '') }, lista.map(pecaHabito)) : null,
+      dia === hj && faltam.length && e.habitos.filter((x) => !x.ate).length < 4 ? h('div', { className: 'sugestoes' }, faltam.map((s) => h('button', { k: s.nome, onclick: () => mudar(() => e.habitos.push(novoHabito(s)), `${s.nome}: ${quais(s.dias)}`) }, icone(s.icone), s.nome))) : null),
+    dia === hj ? h('section', { k: 'areas', className: 'mosaico' }, cartaoTreino(), cartaoEstudo(), cartaoFin(), cartaoMetas()) : h('button', { k: 'volta', className: 'borda', onclick: () => { dia = hj; desenhar(); } }, 'Voltar para hoje'),
+  ];
 }
-const novoHabito = (s) => ({ id: N.novoId(), nome: s.nome, dias: s.dias, tipo: s.tipo ?? 'manual', min: s.min ?? 30, desde: N.semana(N.hoje()) });
-function linhaHabito({ h: x, ok }) {
+const novoHabito = (s) => ({ id: N.novoId(), nome: s.nome, dias: s.dias, tipo: s.tipo ?? 'manual', min: s.min ?? 30, icone: s.icone, desde: N.semana(N.hoje()) });
+function pecaHabito({ h: x, ok }) {
   const seq = N.sequencia(e, x, treino), auto = x.tipo !== 'manual';
-  const sub = [x.tipo === 'treino' ? 'marca sozinho ao concluir um treino' : x.tipo === 'estudo' ? `${N.minutosNoDia(e, dia)} de ${x.min} min` : null, seq > 1 ? `${seq} vezes seguidas` : null].filter(Boolean).join(' · ');
-  return h('li', { className: ok ? 'feito' : '' },
-    h('button', { className: 'marca', 'aria-pressed': String(ok), 'aria-label': auto ? `${x.nome}: abrir` : ok ? `Desmarcar ${x.nome}` : `Marcar ${x.nome}`, onclick: () => {
+  const sub = x.tipo === 'estudo' && !ok ? `${N.minutosNoDia(e, dia)} de ${x.min} min` : seq > 1 ? `${seq} seguidas` : x.tipo === 'treino' && !ok ? 'Marca ao treinar' : '';
+  let segura;
+  const parar = () => clearTimeout(segura);
+  return h('button', { k: x.id, className: 'peca' + (ok ? ' feita' : ''), 'aria-pressed': auto || ajustando ? null : String(ok), 'aria-label': ajustando ? `Editar ${x.nome}` : auto ? `${x.nome}: ${ok ? 'feito' : 'abrir'}` : `${x.nome}: ${ok ? 'feito' : 'a fazer'}`,
+    onpointerdown: () => { parar(); segura = setTimeout(() => { segura = 'foi'; navigator.vibrate?.(15); editarHabito(x); }, 550); },
+    onpointerup: () => { if (segura !== 'foi') parar(); }, onpointerleave: () => { if (segura !== 'foi') parar(); }, onpointercancel: parar, oncontextmenu: (ev) => ev.preventDefault(),
+    onclick: (ev) => {
+      if (segura === 'foi') { segura = null; return; }
+      if (ajustando) return editarHabito(x);
       if (auto) return ir(x.tipo);
+      const p = ev.currentTarget, r = p.getBoundingClientRect(), cx = ev.clientX || r.left + r.width / 2, cy = ev.clientY || r.top + r.height / 2;
+      p.style.setProperty('--x', `${cx - r.left}px`); p.style.setProperty('--y', `${cy - r.top}px`); // a cor nasce onde o dedo tocou
+      if (!ok) { navigator.vibrate?.(9); cena?.onda(cx); }
       mudar(() => {
         const f = (e.feitos[dia] ??= {});
         if (f[x.id]) delete f[x.id]; else f[x.id] = 1;
         if (!Object.keys(f).length) delete e.feitos[dia];
       });
-    } }, h('span', { className: 'bola' }, ok ? icone('ok') : auto ? icone('seta') : null), h('span', {}, x.nome, sub && h('small', {}, sub))),
-    h('button', { className: 'leve', 'aria-label': `Editar ${x.nome}`, onclick: () => editarHabito(x) }, 'Editar'));
+    } },
+  h('span', { className: 'peca-topo' }, icone(iconeDe(x)), h('span', { className: 'sinal' }, ajustando ? icone('pencil-simple') : auto && !ok ? icone('arrow-up-right') : h('svg:svg', { viewBox: '0 0 24 24', class: 'traco' }, h('svg:path', { d: 'M5 12.8l4.4 4.4L19 7.4', pathLength: 1 })))),
+  h('span', { className: 'peca-nome' }, x.nome, sub ? h('small', {}, sub) : null));
 }
 function editarHabito(x) {
   const nome = texto(x?.nome, { required: true, placeholder: 'Ex.: Lavar a louça' });
   const caixas = [1, 2, 3, 4, 5, 6, 0].map((d) => h('label', {}, h('input', { type: 'checkbox', value: d, checked: x ? x.dias.includes(d) : true }), h('span', { title: DIA[d] }, DIA1[d])));
+  const atual = x && ESCOLHAS.includes(x.icone) ? x.icone : null;
+  const desenhos = h('fieldset', { className: 'desenhos' }, h('legend', {}, 'Ícone'), h('div', {}, ESCOLHAS.map((n) => h('label', {}, h('input', { type: 'radio', name: 'ic', value: n, checked: n === atual, 'aria-label': n }), h('span', {}, icone(n))))));
   const min = numero(x?.min ?? 30), cMin = campo('Minutos no dia', min);
   const tipo = escolha([['manual', 'Eu marco'], ['treino', 'Sozinho, ao concluir um treino'], ['estudo', 'Sozinho, ao estudar o suficiente']], x?.tipo ?? 'manual', () => { cMin.hidden = tipo.value !== 'estudo'; });
   cMin.hidden = tipo.value !== 'estudo';
-  janela(x ? 'Editar hábito' : 'Novo hábito', [campo('Nome', nome), h('fieldset', { className: 'dias' }, h('legend', {}, 'Dias'), caixas), campo('Como marca', tipo), cMin], {
+  janela(x ? 'Editar hábito' : 'Novo hábito', [campo('Nome', nome), h('fieldset', { className: 'dias' }, h('legend', {}, 'Dias'), caixas), desenhos, campo('Como marca', tipo), cMin], {
     salvar: () => {
       const dias = caixas.map((c) => c.firstChild).filter((c) => c.checked).map((c) => Number(c.value)), m = lerNum(min.value);
       if (!nome.value.trim()) return 'Escreva o nome do hábito.';
       if (!dias.length) return 'Escolha pelo menos um dia.';
       if (tipo.value === 'estudo' && !(m >= 1 && m <= 1440)) return 'Informe os minutos, de 1 a 1440.';
-      const v = { nome: nome.value.trim(), dias, tipo: tipo.value, min: tipo.value === 'estudo' ? Math.round(m) : x?.min ?? 30 };
+      const v = { nome: nome.value.trim(), dias, tipo: tipo.value, min: tipo.value === 'estudo' ? Math.round(m) : x?.min ?? 30, icone: desenhos.querySelector(':checked')?.value ?? iconeDe({ nome: nome.value }) };
       mudar(() => { if (x) Object.assign(x, v); else e.habitos.push(novoHabito(v)); });
     },
     // sai da rotina a partir de hoje; o que já foi marcado continua valendo
-    excluir: x && (() => confirm(`Tirar “${x.nome}” da rotina? O histórico continua guardado.`) && mudar(() => { x.ate = N.hoje(); }, `${x.nome} saiu da rotina`)),
+    rotuloExcluir: 'Tirar da rotina',
+    excluir: x && (async () => (await confirmar(`Tirar “${x.nome}” da rotina?`, 'O que já foi marcado continua guardado.', 'Tirar')) && mudar(() => { x.ate = N.hoje(); }, `${x.nome} saiu da rotina`)),
   });
 }
-const cartao = (cls, alvo, titulo, ...corpo) => h('button', { className: 'cartao ' + cls, onclick: () => ir(alvo) }, h('span', { className: 'titulo' }, icone(alvo), titulo, icone('seta')), corpo);
-const barra = (pct, marca) => h('span', { className: 'barra' }, h('i', { css: { width: `${Math.min(100, pct * 100)}%` } }), marca != null && h('b', { css: { left: `${marca * 100}%` } }));
+const cartao = (cls, alvo, titulo, ...corpo) => h('button', { k: cls, className: 'cartao ' + cls, onclick: () => ir(alvo) }, h('span', { className: 'titulo' }, titulo, icone('arrow-up-right')), corpo);
+const barra = (pct) => h('span', { className: 'barra' }, h('i', { css: { '--p': Math.min(1, pct) } }));
+const sub = (...t) => h('span', { className: 'sub' }, t);
 function cartaoTreino() {
-  const s = treino.sessoes, ini = N.semana(N.hoje()), n = s.filter((x) => x.dia >= ini).length, ult = s.at(-1);
-  if (!s.length && !treino.aberto) return cartao('c-treino', 'treino', 'Treino', h('span', { className: 'sub' }, 'Nenhum treino por aqui ainda. Traga os seus em Dados ou comece um agora.'));
+  const s = treino.sessoes, ini = N.semana(N.hoje()), n = s.filter((x) => x.dia >= ini).length, ult = s.at(-1), alvo = treino.metaSemana;
+  if (!s.length && !treino.aberto) return cartao('c-treino', 'treino', 'Treino', sub('Comece um treino ou traga os seus em Ajustes.'));
   return cartao('c-treino', 'treino', 'Treino',
-    h('span', { className: 'grande' }, `${n} de ${treino.metaSemana}`, h('small', {}, ' nesta semana')), barra(n / treino.metaSemana),
-    h('span', { className: 'sub' }, treino.aberto ? 'Treino em andamento: toque para continuar.' : `Último: ${ult.nome || 'treino'}, ${quando(ult.dia)}`));
+    h('span', { className: 'grande' }, rola(n), h('small', {}, ` de ${alvo}`)),
+    h('span', { className: 'anilhas', css: { '--n': Math.max(alvo, n) } }, Array.from({ length: Math.min(7, Math.max(alvo, n)) }, (_, i) => h('i', { className: i < n ? 'on' : '' }))),
+    sub(treino.aberto ? 'Em andamento' : `${ult.nome || 'Treino'}, ${quando(ult.dia)}`));
 }
 function cartaoFin() {
-  if (erroFin) return cartao('c-fin', 'financas', 'Finanças', h('span', { className: 'sub' }, 'Não consegui ler os dados: ' + erroFin));
-  if (!fin) return cartao('c-fin', 'financas', 'Finanças', h('span', { className: 'sub' }, 'Nenhuma conta por aqui ainda. Traga as suas em Dados ou cadastre a primeira.'));
-  const mais = fin.contas.length - 3;
-  return cartao('c-fin', 'financas', 'Finanças',
-    h('span', { className: 'grande' }, reais(fin.falta), h('small', {}, ` a pagar em ${MES[Number(fin.mk.slice(5)) - 1]}`)), barra(fin.total ? fin.pagas / fin.total : 0),
-    fin.contas.length ? h('span', { className: 'contas' }, fin.contas.slice(0, 3).map((c) => h('span', { className: c.vence < N.hoje() ? 'atrasada' : '' }, h('span', {}, c.nome), h('span', {}, `${c.vence < N.hoje() ? 'venceu' : 'vence'} ${quando(c.vence)} · ${reais(c.cents)}`))), mais > 0 && h('span', {}, `e mais ${mais}`))
-      : h('span', { className: 'sub' }, `${fin.pagas} de ${fin.total} contas pagas. Nada vence nos próximos 7 dias.`));
+  if (erroFin) return cartao('c-fin', 'financas', 'Finanças', sub('Não consegui ler os dados: ' + erroFin));
+  if (!fin) return cartao('c-fin', 'financas', 'Finanças', sub('Cadastre a primeira conta ou traga as suas em Ajustes.'));
+  const mais = fin.contas.length - 3, hj = N.hoje();
+  return cartao('c-fin', 'financas', `A pagar em ${MES[Number(fin.mk.slice(5)) - 1]}`,
+    h('span', { className: 'grande' }, rola(reais(fin.falta).replace(/\s/g, ' '))),
+    h('span', { className: 'linha-barra' }, barra(fin.total ? fin.pagas / fin.total : 0), h('small', {}, `${fin.pagas} de ${fin.total} pagas`)),
+    fin.contas.length ? h('span', { className: 'contas' }, fin.contas.slice(0, 3).map((c) => h('span', { k: c.nome + c.vence, className: c.vence < hj ? 'atrasada' : '' }, h('b', {}, String(Number(c.vence.slice(8)))), h('span', {}, c.nome, h('small', {}, `${c.vence < hj ? 'venceu' : 'vence'} ${quando(c.vence)}`)), h('span', {}, reais(c.cents)))), mais > 0 ? h('small', { k: 'mais' }, `e mais ${mais} nos próximos dias`) : null)
+      : sub('Nada vence nos próximos 7 dias.'));
 }
 const daSemana = (mat) => { const i = N.semana(N.hoje()); return C.sum(e.estudos.filter((x) => x.dia >= i && x.dia <= N.hoje() && (!mat || x.materia === mat)), (x) => x.min); };
 const ativas = () => e.materias.filter((m) => !m.arquivada);
 function cartaoEstudo() {
   const alvo = C.sum(ativas(), (m) => m.horas * 60), n = daSemana();
   return cartao('c-estudo', 'estudo', 'Estudo', ativas().length || n
-    ? [h('span', { className: 'grande' }, horas(n), h('small', {}, alvo ? ` de ${horas(alvo)} nesta semana` : ' nesta semana')), alvo ? barra(n / alvo) : null,
-      e.cronometro && h('span', { className: 'sub' }, 'Cronômetro ligado.')]
-    : h('span', { className: 'sub' }, 'Cadastre o que você quer estudar neste ano.'));
+    ? [h('span', { className: 'grande' }, rola(horas(n))), alvo ? barra(n / alvo) : null,
+      sub(e.cronometro ? 'Cronômetro ligado' : N.minutosNoDia(e, N.hoje()) ? `${horas(N.minutosNoDia(e, N.hoje()))} hoje` : alvo ? `de ${horas(alvo)} na semana` : 'nesta semana')]
+    : sub('Cadastre o que você quer estudar neste ano.'));
 }
 const ESTADO = { concluida: 'Concluída', futura: 'Ainda não começou', encerrada: 'Prazo encerrado', ritmo: 'No ritmo', atras: 'Atrás do ritmo', 'sem-dados': 'Sem dados ainda' };
 function cartaoMetas() {
-  const l = e.metas.map((m) => ({ m, a: N.andamento(m, ctx()) })).filter((x) => ['ritmo', 'atras', 'sem-dados'].includes(x.a.estado)).sort((x, y) => (x.a.pct - x.a.tempo) - (y.a.pct - y.a.tempo)).slice(0, 3);
-  return cartao('c-metas', 'metas', 'Metas', l.length ? l.map(({ m, a }) => h('span', { className: 'mini' }, h('span', {}, m.nome), h('span', { className: a.estado }, `${Math.floor(a.pct * 100)}%`), barra(a.pct, a.tempo)))
-    : h('span', { className: 'sub' }, e.metas.length ? 'Nenhuma meta em andamento agora.' : 'Escreva sua primeira meta do ano.'));
+  const l = e.metas.map((m) => ({ m, a: N.andamento(m, ctx()) })).filter((x) => ['ritmo', 'atras', 'sem-dados'].includes(x.a.estado)).sort((x, y) => (x.a.pct - x.a.tempo) - (y.a.pct - y.a.tempo)).slice(0, 2);
+  return cartao('c-metas', 'metas', 'Metas', l.length ? l.map(({ m, a }) => h('span', { k: m.id, className: 'mini' }, h('span', {}, h('span', {}, m.nome), h('b', {}, rola(Math.floor(a.pct * 100)), '%')), subida(m, a)))
+    : sub(e.metas.length ? 'Nenhuma meta em andamento agora.' : 'Escreva sua primeira meta do ano.'));
 }
-
+// A meta como uma subida: o cume é o alvo, o ponto é você, a bandeira é onde você deveria estar hoje.
+const perfis = new Map(), CUME = .88; // o cume fica a 88% da largura; depois dele a montanha desce
+function perfil(id) {
+  if (perfis.has(id)) return perfis.get(id);
+  let s = [...id].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) >>> 0, 7);
+  const al = () => { s = (Math.imul(s ^ (s >>> 15), 2246822507) + 0x9e3779b9) >>> 0; return s / 2 ** 32; };
+  const ruido = (n) => { const v = Array.from({ length: n + 1 }, al); return (t) => { const i = Math.min(n - 1, Math.floor(t * n)), f = t * n - i; return v[i] + (v[i + 1] - v[i]) * f; }; };
+  const r1 = ruido(5), r2 = ruido(13), r3 = ruido(38);
+  const alt = (t) => { const x = Math.min(1, t), solto = Math.sin(Math.min(1, x * 1.02) * Math.PI) ** .7; return t > 1 ? Math.max(.05, 1 - (t - 1) * 5.2 + (r3((t - 1) * 6) - .5) * .12) : Math.max(.05, .07 + .93 * x ** 1.5 + solto * ((r1(x) - .42) * .46 + (r2(x) - .5) * .22 + (r3(x) - .5) * .09)); };
+  const pts = Array.from({ length: 113 }, (_, i) => [i / 112 * 300, 100 - alt(i / 112 / CUME) * 92]);
+  const linha = 'M' + pts.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L');
+  const r = { alt: (t) => alt(t) * 92, linha, area: linha + 'V100H0Z' };
+  perfis.set(id, r); return r;
+}
+function subida(m, a, grande) {
+  const p = perfil(m.id), svg = (cls) => h('svg:svg', { viewBox: '0 0 300 100', preserveAspectRatio: 'none', class: cls, 'aria-hidden': 'true' }, h('svg:path', { d: p.area }), h('svg:path', { d: p.linha, class: 'crista' }));
+  return h('span', { className: 'subida' + (grande ? ' alta' : ''), css: { '--p': a.pct * CUME, '--y': p.alt(a.pct) } }, svg('fundo'), h('span', { className: 'trilha' }, svg('feito')),
+    a.estado === 'futura' || a.estado === 'concluida' || a.estado === 'sem-dados' ? null : h('i', { className: 'bandeira', css: { '--p': a.tempo * CUME, '--y': p.alt(a.tempo) }, title: 'Onde você deveria estar hoje' }), h('i', { className: 'voce' }));
+}
 // ---------- Estudo ----------
 const nomeMat = (id) => e.materias.find((m) => m.id === id)?.nome ?? 'Sem matéria';
 const relogio = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, '0')).join(':'); };
-setInterval(() => { const r = $('relogio'); if (r && e.cronometro) r.textContent = relogio(Date.now() - e.cronometro.inicio); }, 1000);
+const tempo = (ms) => { const r = relogio(ms); return r.startsWith('00:') ? r.slice(3) : r; };
+setInterval(() => {
+  const cr = e.cronometro, r = $('relogio');
+  if (!r || !cr || document.hidden) return;
+  filhos(r, [rola(tempo(Date.now() - cr.inicio))]);
+  marcar($('mostrador'), (Math.floor((Date.now() - cr.inicio) / 1000) % 60) + 1);
+}, 1000);
+function marcar(svg, n) { svg?.querySelectorAll('line').forEach((l, i) => l.classList.toggle('on', i < n)); }
+function mostrador(acesos) {
+  return h('svg:svg', { viewBox: '-150 -150 300 300', class: 'mostrador', id: 'mostrador', 'aria-hidden': 'true' }, Array.from({ length: 60 }, (_, i) => {
+    const a = i * 6 * Math.PI / 180, r1 = i % 5 ? 132 : 126, s = Math.sin(a), c = -Math.cos(a);
+    return h('svg:line', { x1: s * r1, y1: c * r1, x2: s * 144, y2: c * 144, class: i < acesos ? 'on' : '' });
+  }));
+}
 function telaEstudo() {
-  const mats = ativas(), cr = e.cronometro, ini = N.semana(N.hoje());
-  const porDia = TODOS.map((i) => N.minutosNoDia(e, N.soma(ini, i))), topo = Math.max(60, ...porDia);
+  const mats = ativas(), cr = e.cronometro, ini = N.semana(N.hoje()), alvo = C.sum(mats, (m) => m.horas * 60), n = daSemana();
+  const porDia = TODOS.map((i) => N.minutosNoDia(e, N.soma(ini, i))), topo = Math.max(60, ...porDia), hj = N.dias(ini, N.hoje());
+  cena?.progresso(alvo ? Math.min(1, n / alvo) * .99 : .5, 0, 0);
   const sel = mats.length ? escolha(mats.map((m) => [m.id, m.nome]), cr?.materia ?? e.estudos.at(-1)?.materia ?? mats[0].id) : null;
-  if (sel && !sel.value) sel.value = mats[0].id;
+  if (sel) { sel.id = 'materia'; sel.setAttribute('aria-label', 'Matéria'); if (!sel.value) sel.value = mats[0].id; }
+  const qual = () => $('materia')?.value || mats[0].id;
   return [
-    h('header', { className: 'cab' }, h('div', {}, h('h1', {}, 'Estudo'), h('p', {}, `${horas(daSemana())} nesta semana`))),
-    !mats.length && !cr ? h('section', { className: 'caixa' }, h('p', { className: 'nada' }, 'Cadastre uma matéria, um curso ou um livro para começar a contar o tempo.'), h('button', { className: 'cheio', onclick: () => editarMateria() }, 'Nova matéria'))
-      : h('section', { className: 'caixa crono' },
-        cr ? [h('p', {}, nomeMat(cr.materia)), h('strong', { id: 'relogio' }, relogio(Date.now() - cr.inicio)),
-          h('button', { className: 'cheio', onclick: parar }, 'Parar e registrar'),
-          h('button', { className: 'leve centro', onclick: () => confirm('Descartar este tempo?') && mudar(() => { e.cronometro = null; }) }, 'Descartar')]
-          : [campo('Matéria', sel), h('button', { className: 'cheio', onclick: () => mudar(() => { e.cronometro = { materia: sel.value, inicio: Date.now() }; }) }, 'Começar a estudar'),
-            h('button', { className: 'leve centro', onclick: () => registrar({ materia: sel.value }) }, 'Registrar tempo já estudado')]),
-    h('section', {}, h('h2', {}, 'Semana'), h('div', { className: 'grafico' }, porDia.map((m, i) => h('div', { 'aria-label': `${DIA[(i + 1) % 7]}: ${horas(m)}` }, h('small', {}, m ? horas(m) : ''), h('i', { css: { height: `${m / topo * 80}px` } }), h('span', {}, DIA1[(i + 1) % 7]))))),
-    mats.length ? h('section', {}, h('div', { className: 'topo' }, h('h2', {}, 'Matérias'), h('button', { className: 'leve', onclick: () => editarMateria() }, icone('mais'), 'Matéria')),
-      h('ul', { className: 'lista' }, mats.map((m) => { const n = daSemana(m.id); return h('li', {}, h('button', { className: 'inteira', onclick: () => editarMateria(m) }, h('span', { className: 'par' }, h('span', {}, m.nome), h('span', {}, m.horas ? `${horas(n)} de ${horas(m.horas * 60)}` : horas(n))), m.horas ? barra(n / (m.horas * 60)) : null)); }))) : null,
-    e.estudos.length ? h('section', {}, h('h2', {}, 'Últimos registros'), h('ul', { className: 'lista' }, [...e.estudos].sort((a, b) => (a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : b.criado - a.criado)).slice(0, 10).map((x) => h('li', {}, h('button', { className: 'inteira', onclick: () => registrar(x, true) }, h('span', { className: 'par' }, h('span', {}, nomeMat(x.materia), x.nota && h('small', {}, x.nota)), h('span', {}, `${horas(x.min)} · ${quando(x.dia)}`))))))) : null,
+    h('header', { className: 'cab', k: 'cab' }, h('h1', {}, 'Estudo')),
+    h('section', { className: 'crono' + (cr ? ' ligado' : ''), k: cr ? 'ligado' : 'parado' },
+      h('div', { className: 'vidro' }, mostrador(cr ? (Math.floor((Date.now() - cr.inicio) / 1000) % 60) + 1 : alvo ? Math.round(Math.min(1, n / alvo) * 60) : 0),
+        h('div', {}, cr ? [h('span', {}, nomeMat(cr.materia)), h('strong', { id: 'relogio' }, rola(tempo(Date.now() - cr.inicio)))] : [h('strong', {}, rola(horas(n))), h('span', {}, alvo ? `de ${horas(alvo)} na semana` : 'nesta semana')])),
+      !mats.length && !cr ? [h('p', { className: 'suave' }, 'Cadastre uma matéria, um curso ou um livro para contar o tempo.'), h('button', { className: 'cheio', onclick: () => editarMateria() }, 'Nova matéria')]
+        : cr ? [h('button', { className: 'cheio', onclick: parar }, icone('stop-fill'), 'Parar e registrar'),
+          h('button', { className: 'leve', onclick: async () => (await confirmar('Descartar este tempo?', 'O cronômetro para e nada é registrado.', 'Descartar')) && mudar(() => { e.cronometro = null; }) }, 'Descartar')]
+          : [h('span', { className: 'seletor' }, sel, icone('caret-right')), h('button', { className: 'cheio', onclick: () => { const m = qual(); mudar(() => { e.cronometro = { materia: m, inicio: Date.now() }; }); } }, icone('play-fill'), 'Começar a estudar'),
+            h('button', { className: 'leve', onclick: () => registrar({ materia: qual() }) }, 'Registrar tempo já estudado')]),
+    h('section', { k: 'sem' }, h('h2', {}, 'Semana'), h('div', { className: 'grafico' }, porDia.map((m, i) => h('div', { className: i === hj ? 'hoje' : '', 'aria-label': `${DIA[(i + 1) % 7]}: ${horas(m)}` }, h('small', {}, m ? horas(m) : ''), h('i', {}, h('u', { css: { '--p': m / topo } })), h('span', {}, DIA1[(i + 1) % 7]))))),
+    mats.length ? h('section', { k: 'mats' }, h('div', { className: 'topo' }, h('h2', {}, 'Matérias'), h('button', { className: 'redondo', 'aria-label': 'Nova matéria', onclick: () => editarMateria() }, icone('plus'))),
+      h('ul', { className: 'lista' }, mats.map((m) => { const x = daSemana(m.id); return h('li', { k: m.id }, h('button', { onclick: () => editarMateria(m) }, h('span', { className: 'par' }, h('span', {}, m.nome), h('span', {}, m.horas ? `${horas(x)} de ${horas(m.horas * 60)}` : horas(x))), m.horas ? barra(x / (m.horas * 60)) : null)); }))) : null,
+    e.estudos.length ? h('section', { k: 'regs' }, h('h2', {}, 'Últimos registros'), h('ul', { className: 'lista' }, [...e.estudos].sort((a, b) => (a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : b.criado - a.criado)).slice(0, 10).map((x) => h('li', { k: x.id }, h('button', { onclick: () => registrar(x, true) }, h('span', { className: 'par' }, h('span', {}, nomeMat(x.materia), x.nota ? h('small', {}, x.nota) : null), h('span', {}, horas(x.min), h('small', {}, quando(x.dia))))))))) : null,
   ];
 }
 function parar() {
@@ -296,7 +336,7 @@ function registrar(x, existente, dica) {
         else { e.estudos.push({ id: N.novoId(), criado: Date.now(), ...v }); if (x.min) e.cronometro = null; }
       }, existente ? 'Registro atualizado' : `${horas(v.min)} registrados`);
     },
-    excluir: existente && (() => confirm('Excluir este registro de estudo?') && mudar(() => { e.estudos = e.estudos.filter((y) => y !== x); }, 'Registro excluído')),
+    excluir: existente && (async () => (await confirmar('Excluir este registro?', 'O tempo sai das suas horas de estudo.', 'Excluir')) && mudar(() => { e.estudos = e.estudos.filter((y) => y !== x); }, 'Registro excluído')),
   });
 }
 function editarMateria(m) {
@@ -308,9 +348,10 @@ function editarMateria(m) {
       if (!(n >= 0 && n <= 100)) return 'Informe as horas por semana, de 0 a 100.';
       mudar(() => { if (m) Object.assign(m, { nome: nome.value.trim(), horas: n }); else e.materias.push({ id: N.novoId(), nome: nome.value.trim(), horas: n }); });
     },
-    excluir: m && (() => {
+    rotuloExcluir: 'Tirar da lista',
+    excluir: m && (async () => {
       if (e.cronometro?.materia === m.id) { avisar('Pare o cronômetro desta matéria antes.'); return false; }
-      return confirm(`Tirar “${m.nome}” da lista? O tempo já registrado continua contando.`) && mudar(() => { m.arquivada = true; });
+      return (await confirmar(`Tirar “${m.nome}” da lista?`, 'O tempo já registrado continua contando.', 'Tirar')) && mudar(() => { m.arquivada = true; });
     }),
   });
 }
@@ -320,25 +361,29 @@ const ctx = () => ({ e, treino, fin });
 const soNum = (m, v) => (v == null ? '—' : m.fonte === 'reserva' ? reais(Math.round(v * 100)) : num(v));
 const valorTxt = (m, v) => { const u = m.fonte === 'manual' ? m.unidade : m.fonte === 'reserva' ? '' : N.FONTES[m.fonte].unidade; return soNum(m, v) + (u && v != null ? ' ' + u : ''); };
 function telaMetas() {
-  const l = e.metas.map((m) => ({ m, a: N.andamento(m, ctx()) }));
+  const l = e.metas.map((m) => ({ m, a: N.andamento(m, ctx()) })), ano = N.hoje().slice(0, 4), diaAno = N.dias(`${ano}-01-01`, N.hoje()) + 1, tot = N.dias(`${ano}-01-01`, `${ano}-12-31`) + 1;
+  cena?.progresso(.99, 0, 0);
   const grupos = [['Em andamento', ['ritmo', 'atras', 'sem-dados']], ['Começam depois', ['futura']], ['Concluídas', ['concluida']], ['Prazo encerrado', ['encerrada']]];
   return [
-    h('header', { className: 'cab' }, h('div', {}, h('h1', {}, 'Metas'), h('p', {}, 'O risco na barra mostra onde você deveria estar hoje.')), h('button', { className: 'leve', onclick: () => editarMeta() }, icone('mais'), 'Meta')),
-    !l.length ? h('section', { className: 'caixa' }, h('p', { className: 'nada' }, 'Uma meta pode se atualizar sozinha com seus treinos, horas de estudo, hábitos, peso ou reserva. Ou você mesmo atualiza o número.'), h('button', { className: 'cheio', onclick: () => editarMeta() }, 'Nova meta')) : null,
-    ...grupos.map(([nome, est]) => { const g = l.filter((x) => est.includes(x.a.estado)); return g.length ? h('section', {}, h('h2', {}, nome), g.map(cartaoMeta)) : null; }),
+    h('header', { className: 'cab cume', k: 'cab' }, h('div', {}, h('h1', {}, 'Metas'), h('p', {}, tot === diaAno ? `Último dia de ${ano}` : `Dia ${diaAno} de ${tot} em ${ano}`)), h('button', { className: 'redondo vidro', 'aria-label': 'Nova meta', onclick: () => editarMeta() }, icone('plus'))),
+    !l.length ? h('section', { className: 'vazio', k: 'vazio' }, h('p', {}, 'Uma meta pode subir sozinha com seus treinos, horas de estudo, hábitos, peso ou reserva. Ou você mesmo atualiza o número.'), h('button', { className: 'cheio', onclick: () => editarMeta() }, 'Nova meta'))
+      : h('p', { className: 'chave', k: 'chave' }, h('span', {}, h('i', { className: 'voce' }), 'onde você está'), h('span', {}, h('i', { className: 'bandeira' }), 'onde deveria estar hoje')),
+    ...grupos.map(([nome, est]) => { const g = l.filter((x) => est.includes(x.a.estado)); return g.length ? h('section', { k: nome }, h('h2', {}, nome), g.map(cartaoMeta)) : null; }),
   ];
 }
 function cartaoMeta({ m, a }) {
   const ref = m.fonte === 'rotina' ? e.habitos.find((x) => x.id === m.ref)?.nome : m.fonte === 'estudo' && m.ref ? nomeMat(m.ref) : null;
-  return h('article', { className: 'caixa meta' },
-    h('div', { className: 'topo' }, h('h3', {}, m.nome), h('span', { className: 'estado ' + a.estado }, ESTADO[a.estado])),
-    h('p', { className: 'grande' }, (m.base ?? 0) > m.alvo ? [valorTxt(m, a.valor), h('small', {}, ` · alvo: ${valorTxt(m, m.alvo)}`)] : [soNum(m, a.valor), h('small', {}, ` de ${valorTxt(m, m.alvo)}`)]),
-    barra(a.pct, a.estado === 'futura' || a.estado === 'concluida' ? null : a.tempo),
-    h('p', { className: 'sub' }, [a.estado === 'atras' && `Para estar no ritmo hoje: ${valorTxt(m, m.fonte === 'peso' || m.fonte === 'reserva' || m.fonte === 'manual' || m.fonte === 'estudo' ? a.esperado : Math.ceil(a.esperado))}`, a.estado === 'futura' && `Começa ${quando(m.inicio)}`, `até ${curta(m.fim)}/${m.fim.slice(0, 4)}`, ref].filter(Boolean).join(' · ')),
-    h('div', { className: 'acoes' }, h('button', { className: 'leve', onclick: () => editarMeta(m) }, 'Editar'), m.fonte === 'manual' && h('button', { className: 'borda', onclick: () => {
-      const v = numero(a.valor, { required: true });
-      janela(m.nome, campo(`Valor atual${m.unidade ? ` (${m.unidade})` : ''}`, v), { salvar: () => { const n = lerNum(v.value); if (n == null || Number.isNaN(n)) return 'Informe um número.'; mudar(() => { m.valor = n; }, 'Meta atualizada'); } });
-    } }, 'Atualizar número')));
+  const desce = (m.base ?? 0) > m.alvo;
+  return h('article', { className: 'meta', k: m.id },
+    h('button', { className: 'meta-topo', 'aria-label': `Editar ${m.nome}`, onclick: () => editarMeta(m) }, h('h3', {}, m.nome), h('span', { className: 'estado ' + a.estado }, ESTADO[a.estado])),
+    subida(m, a, true),
+    h('div', { className: 'meta-base' },
+      h('p', { className: 'grande' }, rola(desce ? valorTxt(m, a.valor) : soNum(m, a.valor)), h('small', {}, desce ? ` alvo ${valorTxt(m, m.alvo)}` : ` de ${valorTxt(m, m.alvo)}`)),
+      m.fonte === 'manual' ? h('button', { className: 'borda', onclick: () => {
+        const v = numero(a.valor, { required: true });
+        janela(m.nome, campo(`Valor atual${m.unidade ? ` (${m.unidade})` : ''}`, v), { salvar: () => { const n = lerNum(v.value); if (n == null || Number.isNaN(n)) return 'Informe um número.'; mudar(() => { m.valor = n; }, 'Meta atualizada'); } });
+      } }, 'Atualizar') : null),
+    h('p', { className: 'sub' }, [a.estado === 'atras' && `Para estar no ritmo hoje: ${valorTxt(m, m.fonte === 'peso' || m.fonte === 'reserva' || m.fonte === 'manual' || m.fonte === 'estudo' ? a.esperado : Math.ceil(a.esperado))}`, a.estado === 'futura' && `Começa ${quando(m.inicio)}`, `até ${curta(m.fim)}/${m.fim.slice(0, 4)}`, ref].filter(Boolean).join(' · ')));
 }
 function editarMeta(m) {
   const hj = N.hoje(), ano = Number(hj.slice(0, 4)), prox = hj.slice(5, 7) === '12' ? ano + 1 : ano; // em dezembro, planeja o ano que vem
@@ -370,23 +415,26 @@ function editarMeta(m) {
       const v = { nome: nome.value.trim(), fonte: f, ref: cRef.hidden ? null : ref.value || null, alvo: a, base: b, unidade: f === 'manual' ? un.value.trim() : '', inicio: ini.value, fim: fim.value };
       mudar(() => { if (m) Object.assign(m, v); else e.metas.push({ id: N.novoId(), valor: b, ...v }); });
     },
-    excluir: m && (() => confirm(`Excluir a meta “${m.nome}”?`) && mudar(() => { e.metas = e.metas.filter((x) => x !== m); }, 'Meta excluída')),
+    excluir: m && (async () => (await confirmar(`Excluir a meta “${m.nome}”?`, 'Seus registros não mudam.', 'Excluir')) && mudar(() => { e.metas = e.metas.filter((x) => x !== m); }, 'Meta excluída')),
   });
 }
 
 // ---------- Dados ----------
 function telaDados() {
-  const arq = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { const f = arq.files[0]; arq.value = ''; if (f) importarArquivo(f); } });
+  const arq = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: (ev) => { const i = ev.currentTarget, f = i.files[0]; i.value = ''; if (f) importarArquivo(f); } });
+  const parada = localStorage.getItem(FIXA) === '1';
+  cena?.progresso(.99, 0, 0);
   return [
-    h('header', { className: 'cab' }, h('div', {}, h('h1', {}, 'Dados'), h('p', {}, 'Tudo fica neste aparelho.')), h('button', { className: 'leve', onclick: () => ir('hoje') }, 'Voltar')),
-    h('section', { className: 'caixa' }, h('h2', {}, 'Trazer dos seus apps'),
+    h('header', { className: 'cab', k: 'cab' }, h('div', {}, h('h1', {}, 'Ajustes'), h('p', {}, 'Tudo fica guardado neste aparelho.')), h('button', { className: 'redondo vidro', 'aria-label': 'Voltar para Hoje', onclick: () => ir('hoje') }, icone('x'))),
+    h('section', { className: 'bloco', k: 'trazer' }, h('h2', {}, 'Trazer dos seus apps'),
       h('p', {}, 'Copia para cá os dados do Treino & Evolução e do Contas do Mês que estão neste aparelho. Os dois apps são só lidos e continuam como estão.'),
       h('button', { className: 'cheio', onclick: trazer }, 'Procurar meus dados')),
-    h('section', { className: 'caixa' }, h('h2', {}, 'Backup'),
+    h('section', { className: 'bloco', k: 'bk' }, h('h2', {}, 'Backup'),
       h('p', {}, 'Um arquivo só, com rotina, estudos, metas, treinos e finanças. Ele não tem senha: guarde em lugar seguro.'),
-      h('button', { className: 'borda', onclick: exportar }, 'Baixar backup'),
-      h('button', { className: 'borda', onclick: () => arq.click() }, 'Importar arquivo'), arq,
+      h('div', { className: 'dois' }, h('button', { className: 'borda', onclick: exportar }, 'Baixar backup'),
+        h('button', { className: 'borda', onclick: () => document.querySelector('#tela input[type=file]').click() }, 'Importar')), arq,
       h('small', {}, 'Também aceita os backups do Treino & Evolução (sem senha) e do Contas do Mês.')),
+    cena && h('section', { className: 'bloco', k: 'cena' }, h('label', { className: 'chaveta' }, h('span', {}, h('b', {}, 'Paisagem em movimento'), h('small', {}, 'Desligue para economizar bateria.')), h('input', { type: 'checkbox', role: 'switch', checked: !parada, onchange: (ev) => { localStorage.setItem(FIXA, ev.currentTarget.checked ? '0' : '1'); cena.parar(!ev.currentTarget.checked); } }))),
   ];
 }
 const resumoArq = (x) => [
@@ -396,7 +444,7 @@ const resumoArq = (x) => [
 ].filter(Boolean);
 async function trazer() {
   const o = await N.originais();
-  if (!o.fin && !o.treino) return void janela('Não encontrei dados', [h('p', {}, o.erros.length ? `Houve um problema ao ler: ${o.erros.join('; ')}.` : 'Não há dados dos dois apps neste navegador. No iPhone, cada app instalado guarda os dados separados.'), h('p', {}, 'Nesse caso, exporte o backup em cada app e use Importar arquivo, aqui embaixo.')]);
+  if (!o.fin && !o.treino) return void janela('Não encontrei dados', [h('p', {}, o.erros.length ? `Houve um problema ao ler: ${o.erros.join('; ')}.` : 'Não há dados dos dois apps neste navegador. No iPhone, cada app instalado guarda os dados separados.'), h('p', {}, 'Nesse caso, exporte o backup em cada app e toque em Importar, aqui embaixo.')]);
   aplicar('Trazer para o Norte', o, o.erros);
 }
 async function importarArquivo(f) {
@@ -433,7 +481,9 @@ async function exportar() {
 
 // ---------- início ----------
 window.addEventListener('hashchange', abrirArea);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !(area in MODULOS)) atualizar(); });
+setInterval(aplicarHora, 60000);
+cena?.parar(localStorage.getItem(FIXA) === '1');
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; aplicarHora(); if (!(area in MODULOS)) atualizar(); });
 window.addEventListener('storage', (ev) => { if (ev.key === N.CHAVE) { e = N.carregar(); desenhar(); } }); // outra aba do Norte
 abrirArea();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
