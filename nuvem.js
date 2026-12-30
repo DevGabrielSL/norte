@@ -1,5 +1,5 @@
 'use strict';
-// Treinos num repositório privado do GitHub (norte-treino.json).
+// Treinos (norte-treino.json) e rotina, estudos e metas (norte-rotina.json) num repositório privado do GitHub.
 // Junta três versões: a deste aparelho, a da nuvem e a última em que as duas eram iguais ("ancestral").
 // Assim dá para saber o que cada lado criou, mudou ou apagou, mesmo sem hora em cada registro.
 (function (root) {
@@ -95,7 +95,7 @@
     if (igual(l, r) || igual(r, a)) return l;
     if (igual(l, a)) return r;
     if (l === undefined || r === undefined) return l ?? r; // um apagou e o outro mudou: nada se perde
-    return campos(a, l, r);
+    return objeto(l) && objeto(r) ? campos(objeto(a) ? a : null, l, r) : l;
   }
   function lista(a, l, r) {
     const A = porId(a), L = porId(l), R = porId(r), fora = [];
@@ -162,7 +162,7 @@
   // ---------- GitHub ----------
   const b64 = (t) => { let s = ''; const b = new TextEncoder().encode(t); for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
   const deB64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
-  function github(cfg) {
+  function github(cfg, arquivo) {
     async function chamar(caminho, corpo) {
       let r;
       try {
@@ -186,7 +186,7 @@
         const r = await chamar('/contents/');
         if (r.status === 404) { await conferirRepo(); return null; } // vazio, ou a chave perdeu o acesso
         if (!r.ok) throw falha(r);
-        return (await r.json()).find((f) => f.name === ARQUIVO)?.sha ?? null;
+        return (await r.json()).find((f) => f.name === arquivo)?.sha ?? null;
       },
       async baixar(sha) {
         const r = await chamar(`/git/blobs/${sha}`);
@@ -195,7 +195,7 @@
       },
       // devolve a nova versão, ou null se outro aparelho gravou antes
       async gravar(doc, sha, message) {
-        const r = await chamar(`/contents/${ARQUIVO}`, { message, content: b64(JSON.stringify(doc)), ...(sha ? { sha } : {}) });
+        const r = await chamar(`/contents/${arquivo}`, { message, content: b64(JSON.stringify(doc)), ...(sha ? { sha } : {}) });
         if (r.status === 409 || r.status === 422) return null;
         if (!r.ok) throw falha(r);
         return (await r.json()).content.sha;
@@ -220,7 +220,7 @@
   const vazio = (d) => !d || (LISTAS.every((k) => !d.overlay[k].length) && !d.base && !d.settings.templates?.length);
   // pode(): diz se dá para trocar agora os treinos deste aparelho (falso durante um treino aberto na tela)
   async function rodada(pode) {
-    const cfg = acesso(), onde = `${cfg.owner}/${cfg.repo}`, gh = github(cfg);
+    const cfg = acesso(), onde = `${cfg.owner}/${cfg.repo}`, gh = github(cfg, ARQUIVO);
     if (conferido !== onde + cfg.token) { await gh.conferirRepo(); conferido = onde + cfg.token; }
     for (let i = 0; i < 5; i++) {
       if (i) await new Promise((ok) => setTimeout(ok, 300 * 2 ** i));
@@ -246,7 +246,99 @@
     }
     throw erro('os treinos estão mudando agora; tento de novo daqui a pouco', 'conflito');
   }
-  async function sincronizar(pode) {
+  // ---------- rotina, estudos e metas ----------
+  const ARQ_ROTINA = 'norte-rotina.json', ANC_ROTINA = 'norte-nuvem-rotina', CERTEZA = 'norte-nuvem-certeza', GRUPOS = N.LISTAS, MAPAS = N.MAPAS;
+  const soRotina = ({ cronometro, ...x }) => ({ ...x, tarefas: x.tarefas.filter((t) => !t.local) }); // o cronômetro ligado e as tarefas "só neste aparelho" não saem daqui
+  const vaziaRotina = (x) => GRUPOS.every((k) => !x[k].length) && MAPAS.every((k) => !Object.keys(x[k]).length);
+  // primeira vez em outro aparelho: o mesmo hábito, matéria ou meta, com o mesmo nome, é um só
+  function casarRotina(l, r) {
+    const troca = new Map();
+    for (const k of ['habitos', 'materias', 'metas']) {
+      const L = porId(l[k]), R = porId(r[k]), livres = r[k].filter((x) => !L.has(x.id) && !x.ate && !x.arquivada);
+      for (const x of l[k]) {
+        if (R.has(x.id) || x.ate || x.arquivada) continue;
+        const i = livres.findIndex((y) => nome(y.nome) === nome(x.nome));
+        if (i >= 0) troca.set(x.id, livres.splice(i, 1)[0].id);
+      }
+    }
+    if (!troca.size) return l;
+    const andar = (v) => (typeof v === 'string' ? troca.get(v) ?? v : Array.isArray(v) ? v.map(andar) : objeto(v) ? Object.fromEntries(Object.entries(v).map(([c, x]) => [troca.get(c) ?? (c.includes(':') && troca.has(c.split(':')[0]) ? troca.get(c.split(':')[0]) + c.slice(c.indexOf(':')) : c), andar(x)])) : v);
+    return andar(l);
+  }
+  // certeza: a pessoa desfez uma importação; o que sumiu daqui é para sumir mesmo
+  function juntarRotina(anc, local, rem, certeza) {
+    const some = (x) => GRUPOS.some((k) => { const X = porId(x[k]), n = anc[k].filter((i) => !X.has(i.id)).length; return n >= 5 && n > anc[k].length / 2; });
+    let a = anc, l = local;
+    if (a && !certeza && !vaziaRotina(a) && (vaziaRotina(l) || vaziaRotina(rem) || some(l) || some(rem))) a = null; // perda de dados não é apagar
+    if (!a) l = casarRotina(l, rem);
+    const d = {};
+    for (const k of new Set([...Object.keys(rem), ...Object.keys(l)])) {
+      if (GRUPOS.includes(k)) d[k] = lista(a?.[k], l[k], rem[k]);
+      else if (!MAPAS.includes(k)) { const v = a ? um(a[k], l[k], rem[k]) : l[k] ?? rem[k]; if (v !== undefined) d[k] = v; }
+    }
+    if (!a) for (const x of d.habitos) { const p = [porId(l.habitos).get(x.id)?.desde, porId(rem.habitos).get(x.id)?.desde].filter(Boolean).sort()[0]; if (p && p !== x.desde) d.habitos[d.habitos.indexOf(x)] = { ...x, desde: p }; }
+    for (const mapa of MAPAS) {
+      const va = a?.[mapa] || {}, vl = l[mapa], vr = rem[mapa];
+      d[mapa] = {};
+      for (const dia of [...new Set([...Object.keys(vr), ...Object.keys(vl)])].sort()) {
+        const x = {}, A = va[dia] || {}, L = vl[dia] || {}, R = vr[dia] || {};
+        for (const id of new Set([...Object.keys(R), ...Object.keys(L)])) { const v = um(A[id], L[id], R[id]); if (v !== undefined) x[id] = v; }
+        if (Object.keys(x).length) d[mapa][dia] = x;
+      }
+    }
+    return N.conferir(d);
+  }
+  function lerRotina(j) {
+    if (j?.app !== 'norte-rotina') throw erro('o arquivo da rotina na nuvem não foi reconhecido; nada foi alterado', 'invalido');
+    if (j.version !== 1) throw erro('a rotina na nuvem é de uma versão mais nova do Norte', 'futuro');
+    try { return N.conferir(j.norte); } catch (err) { throw erro('a rotina na nuvem não passou na conferência: ' + err.message, 'invalido'); }
+  }
+  // tela: { ler(), aplicar(novo), livre(), registro() }. Ler, juntar e aplicar acontecem de uma vez, sem espera no meio.
+  async function rodadaRotina(tela) {
+    const cfg = acesso(), onde = `${cfg.owner}/${cfg.repo}`, gh = github(cfg, ARQ_ROTINA);
+    if (conferido !== onde + cfg.token) { await gh.conferirRepo(); conferido = onde + cfg.token; }
+    for (let i = 0; i < 5; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 300 * 2 ** i));
+      const sha = await gh.versao();
+      let g = null;
+      try { g = JSON.parse(localStorage.getItem(ANC_ROTINA)); } catch { /* sem ancestral: junta tudo */ }
+      const meu = g?.onde === onde ? g : null;
+      if (!sha && meu) throw erro('o arquivo da rotina sumiu da nuvem. Nada foi recriado', 'sumiu');
+      const rem = !sha ? null : meu?.sha === sha ? meu.doc : lerRotina(await gh.baixar(sha));
+      const local = soRotina(tela.ler());
+      if (!rem && vaziaRotina(local)) return { mudou: false };
+      const junto = rem ? juntarRotina(meu && N.conferir(structuredClone(meu.doc)), local, rem, localStorage.getItem(CERTEZA) === '1') : local, muda = canon(junto) !== canon(local);
+      if (muda) { if (!tela.livre()) return { mudou: false, espera: true }; tela.aplicar(junto); }
+      let nova = sha;
+      if (!rem || canon(junto) !== canon(rem) || (meu && meu.dia !== N.hoje())) {
+        const reg = tela.registro(), hj = reg.at(-1)?.dia === N.hoje() ? reg.at(-1) : null;
+        nova = await gh.gravar({ app: 'norte-rotina', version: 1, atualizado: new Date().toISOString(), norte: junto, registro: reg }, sha, hj ? `Rotina: ${hj.feito.length} feitos e ${hj.nao_feito.length} não feitos em ${N.hoje()}` : 'Rotina atualizada');
+        if (!nova) continue;
+      }
+      localStorage.setItem(ANC_ROTINA, JSON.stringify({ onde, sha: nova, doc: junto, dia: N.hoje() }));
+      localStorage.removeItem(CERTEZA);
+      return { mudou: muda, enviou: nova !== sha };
+    }
+    throw erro('outro aparelho está gravando agora; tento de novo daqui a pouco', 'conflito');
+  }
+  // um envio por vez: o GitHub recusa duas gravações simultâneas no mesmo repositório
+  let fila = Promise.resolve();
+  const naFila = (fn) => { const p = fila.then(fn); fila = p.catch(() => {}); return p; };
+  const sincronizar = (pode) => naFila(() => sincTreinos(pode));
+  const sincronizarRotina = (tela) => naFila(async () => {
+    if (!estado()) return { mudou: false };
+    let r, s;
+    try { r = await rodadaRotina(tela); s = { em: r.espera ? ler()?.rotina?.em ?? null : Date.now(), erro: null, codigo: null }; } catch (err) {
+      conferido = null;
+      r = { mudou: false, erro: err.message, codigo: err.code }; s = { em: ler()?.rotina?.em ?? null, erro: err.message, codigo: err.code ?? null };
+    }
+    if (!ler()?.desligado) anotar({ rotina: s });
+    return r;
+  });
+  const desfizTudo = () => localStorage.setItem(CERTEZA, '1');
+  const esquecerRotina = () => localStorage.removeItem(ANC_ROTINA); // depois de restaurar um backup, junta em vez de apagar
+
+  async function sincTreinos(pode) {
     if (!estado()) return { mudou: false };
     try {
       const r = await rodada(pode);
@@ -260,5 +352,5 @@
     }
   }
 
-  root.NorteNuvem = { ARQUIVO, REPO, estado, acesso, anotar, ler, sincronizar, juntar, conferir, limpar, conteudo, casar };
+  root.NorteNuvem = { ARQUIVO, REPO, estado, acesso, anotar, ler, sincronizar, sincronizarRotina, esquecerRotina, desfizTudo, juntarRotina, juntar, conferir, limpar, conteudo, casar };
 })(window);

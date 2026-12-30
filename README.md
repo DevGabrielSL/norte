@@ -2,10 +2,12 @@
 
 App pessoal para o celular: rotina, treino, finanças, estudo e metas num lugar só. Site estático, sem servidor.
 
-- `index.html`, `app.js`, `style.css`: telas Hoje, Estudo, Metas e Ajustes.
+- `index.html`, `app.js`, `style.css`: telas Hoje, Rotina, Estudo, Metas e Ajustes.
+- `telas.js`: telas de apoio (Corrida e corpo, Fim de semana, Trimestres, Trabalho e Dinheiro do plano), pausas, horários e ponto de restauração. Carrega antes de `app.js`.
+- `tarefas.js`: tarefas com data, visão geral das metas, revisão do trimestre, histórico de outro app e lembretes. Também carrega antes de `app.js`.
 - `cena.js` e `cena/`: a paisagem. A montanha é um relevo 3D esculpido uma vez e guardado em texturas; o app só calcula a luz da hora, a água e o céu. A cor de destaque de todas as telas vem dessa mesma hora.
 - `ui.js`, `icones.js`: janelas, números que rolam, avisos e ícones.
-- `nuvem.js`: treinos no repositório privado do GitHub.
+- `nuvem.js`: treinos, rotina, estudos e metas no repositório privado do GitHub.
 - `dados.js`: armazenamento e contas (sequência, ritmo das metas, backup), sem tela.
 - `treino/` e `financas/`: cópias do Treino & Evolução e do Contas do Mês. **Não edite à mão**: os ajustes ficam em `ferramentas/montar.py`.
 - `modulo-treino.css`, `modulo-financas.css` e `modulo.js`: aparência das cópias dentro do Norte.
@@ -29,11 +31,47 @@ Em Ajustes, a chave *Finanças ligadas ao Contas do Mês* faz o Norte receber o 
 
 A junção compara três versões (aparelho, nuvem e a última em que as duas eram iguais), registro a registro. Se um lado perder muitos treinos de uma vez, isso não conta como apagar. Um repositório público é recusado. A planilha do Google entrou uma vez só, na criação da base; o Norte não lê nem grava nela.
 
+### Rotina, estudos e metas no GitHub
+
+Vão para `norte-rotina.json`, no mesmo repositório e com a mesma chave dos treinos, cerca de 3 segundos depois de cada mudança. Em `norte.feitos`, cada dia guarda `1` (fiz) ou `0` (não fiz) por hábito; sem número, o dia não foi marcado. O campo `registro` repete isso com os nomes (`feito`, `nao_feito`, `sem_marcar`), para dar para ler sem o app. A junção entre aparelhos segue as mesmas regras dos treinos. O cronômetro ligado e as tarefas marcadas como *Só neste aparelho* (`local`) não vão.
+
 Tudo aqui dentro é público quando publicado. Nunca coloque dados reais nesta pasta.
+
+## Como as metas são calculadas
+
+- **Esperado:** com `agenda` (sete valores, de domingo a sábado), o esperado segue os dias marcados, desconta as pausas e passa pelos `marcos`. Sem agenda, vale o último marco vencido. A comparação usa o dia anterior, para o dia de hoje não contar como atraso.
+- **Folga:** o que ainda cabe no calendário menos o que falta. Enquanto ela existe, a meta fica "Dentro da margem", e não "Abaixo do plano".
+- **Que diminuem:** `desce` inverte a conta e `estrita` exige passar do alvo (80,0 não cumpre "abaixo de 80"). `baseAuto` troca a partida pela primeira medição do período. `livre` só acompanha, sem esperado.
+- **Ações:** `fonte: "acao"` não tem percentual, só a situação que a pessoa informa.
+- **Sem conta dupla:** uma sessão por modalidade por dia. O estudo num tema soma na área e na meta uma vez só. Cada fim de semana conta uma vez, pelo sábado.
+- **5 km:** o tempo só vale com 5 km ou mais; a distância só vale sem caminhada.
+- **Entregas no prazo:** entram as que têm prazo e já foram feitas ou venceram.
+
+- **Histórico da meta:** mudar alvo, início ou prazo guarda o plano anterior em `historico`.
+- **Sem nota geral:** o app não soma metas diferentes numa pontuação.
+
+## Frequência dos hábitos
+
+`dias` (dias da semana), `vezes` (por semana, em qualquer dia), `mesVezes` (por mês, em qualquer dia), `mes` (1 a 4, ou 5 para a última vez daquele dia da semana no mês) ou `diaMes` (31 vira o último dia). Os flexíveis só viram obrigação quando os dias que restam são a conta exata.
+
+## Lembretes
+
+Um site sem servidor não avisa com o app fechado: o Notification Triggers, que faria isso, nunca saiu da fase de teste do Chrome. Por isso `tarefas.js` gera um `.ics` com os lembretes ligados (repetição, férias como exceção e alarme) e quem avisa é a agenda do celular. Algumas agendas ignoram o alarme do arquivo; daí o botão de teste. O que já está na agenda só se muda ou apaga nela.
+
+## Histórico de outro app
+
+`acervo` guarda registros antigos só para consulta, no banco `norte-acervo` do aparelho. Não entra em hábitos, metas ou sequências, não vai para o GitHub e só sai no arquivo de backup. A gravação é lida de volta e comparada antes de o app dizer que deu certo.
 
 ## Arquivo de plano
 
-Em Ajustes, *Importar* também aceita `{"app": "norte-plano", "version": 1, "titulo", "inicio", "horasSemana", "metas": [], "materias": [], "habitos": []}`. A pessoa escolhe o que entra e nada é substituído. Itens com `"marcado": true` já vêm escolhidos.
+Em Ajustes, *Importar* também aceita `{"app": "norte-plano", "version": 1, "titulo", "inicio", "horasSemana", "metas": [], "materias": [], "habitos": []}` e, se houver, `pausas`, `horarios`, `limites`, `orcamentos`, `reserva`, `tarefas`, `acervo`, `avisos` e `mapa` (os dois últimos só aparecem na prévia). A pessoa escolhe o que entra. Itens com `"marcado": true` já vêm escolhidos.
+
+- `chave` identifica o item para sempre: importar de novo não duplica.
+- `antes` lista nomes antigos. Meta e matéria com esse nome são atualizadas no lugar; hábitos soltos param quando o novo começa e o histórico fica. A janela avisa antes.
+- `orcamentos` e `reserva` entram só nas finanças do Norte. Onde já existe um limite para a mesma categoria, o existente fica.
+- Antes de importar, o app guarda um ponto de restauração em `norte-ponto`. Em Ajustes, *Voltar a esse ponto* desfaz a importação, inclusive na nuvem. Só o último ponto é guardado.
+
+Um plano com dados pessoais não deve ficar nesta pasta.
 
 ## Créditos
 
