@@ -9,13 +9,15 @@
 - Metas em rascunho, que não contam como atraso, e metas com marcos, para quando o avanço não é igual todo mês.
 - Hábitos em dias certos, algumas vezes por semana em qualquer dia, ou uma vez por mês.
 - Importação de um plano, escolhendo item por item.
+- Finanças ligadas ao Contas do Mês: o que muda lá chega aqui sozinho.
+- Treinos salvos sozinhos num repositório privado do GitHub, com o histórico da planilha já importado.
 - Backup único com tudo.
 - Visual próprio: a paisagem muda com a hora do dia, cada hábito feito acende uma luz no lago e as metas viram subidas de montanha.
 
 ## Próximos passos
 
 1. **Fechar os rascunhos do plano.** Cada meta só começa a contar quando tiver número e prazo.
-2. **Backup automático** num repositório privado do GitHub, como o Contas do Mês já faz. Até lá, se o celular se perder, só volta o que estiver no último backup baixado.
+2. **Rotina, estudos e metas na nuvem**, no mesmo repositório privado dos treinos. Até lá, se o celular se perder, essa parte só volta do último backup baixado.
 3. **Virar o app principal.** Depois de uns dias de uso, trazer os dados dos originais pela última vez e registrar só no Norte.
 
 ## Ideias para decidir
@@ -28,6 +30,6 @@
 
 ## Decisões em aberto
 
-- **Contas do casal.** Se o Contas do Mês é usado por mais gente, o que for lançado no Norte não aparece lá, e o contrário também. Antes da virada é preciso escolher: todo mundo passa para o Norte, ou o Norte passa a usar o mesmo arquivo.
-- **Planilha do treino.** A cópia não envia para o Google Sheets. Religar só depois da virada, para não duplicar linhas.
+- **Contas do casal.** O Norte já recebe o que é lançado no Contas do Mês, mas o que é lançado no Norte não aparece lá. Ligar o caminho de volta faria o Norte gravar no arquivo do original: só com decisão expressa.
+- **Planilha do treino.** A cópia não envia para o Google Sheets. A base nova no GitHub ocupa esse lugar. Treinos lançados na planilha ou no app antigo depois da importação não chegam aqui sozinhos.
 - **Casa Acesa.** O jogo da casa continua no ar, separado. A rotina do Norte é individual.

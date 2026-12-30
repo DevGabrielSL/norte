@@ -295,6 +295,7 @@ legend { margin-bottom: 8px; }
 .faixa { padding: 14px 16px; border-radius: 18px; background: color-mix(in oklab, var(--alerta) 18%, var(--painel)); font-size: 15px; }
 #tela > .faixa { margin-top: calc(18px + env(safe-area-inset-top)); }
 .pontos { list-style: disc; padding-left: 20px; display: grid; gap: 4px; }
+ol.pontos { list-style: decimal; margin: 10px 0; }
 #aviso { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(var(--menu) + 8px); width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 13px 20px; border-radius: 20px; background: var(--texto); color: #0b171d; font-weight: 560; font-size: 15px; box-shadow: 0 14px 40px rgb(0 0 0 / .35); }
 
 /* ---------- entradas ---------- */

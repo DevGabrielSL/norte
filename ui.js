@@ -34,6 +34,7 @@
     for (const p in a.__css || {}) if (!(p in (b.__css || {}))) a.style.removeProperty(p);
     for (const [p, v] of Object.entries(b.__css || {})) if (a.style.getPropertyValue(p) !== String(v)) a.style.setProperty(p, v);
     a.__css = b.__css;
+    if (a.type === 'checkbox') a.checked = b.checked; // depois de um toque, o atributo sozinho não muda a chave
     for (const t in a.__on || {}) if (!b.__on?.[t]) a.__on[t] = null;
     for (const t in b.__on || {}) ligar(a, t, b.__on[t]);
     filhos(a, [...b.childNodes]);

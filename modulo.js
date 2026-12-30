@@ -9,4 +9,12 @@
   const obs = new MutationObserver(copiar);
   obs.observe(pai, { attributes: true, attributeFilter: ['style'] });
   addEventListener('pagehide', () => obs.disconnect());
+  // avisa a casca quando um treino é gravado, para ela mandar à nuvem, e se já houve algum toque nesta tela
+  addEventListener('pointerdown', () => { window.norteMexeu = true; }, { capture: true, once: true });
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (v, ...chave) {
+    const r = put.call(this, v, ...chave);
+    if (v?.id === 'primary') this.transaction.addEventListener('complete', () => { try { parent.treinoGravado?.(); } catch { /* a casca fechou */ } });
+    return r;
+  };
 })();

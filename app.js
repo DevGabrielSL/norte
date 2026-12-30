@@ -43,9 +43,69 @@ function mudar(fn, msg) {
 async function atualizar() {
   if (N.hoje() !== diaAberto) { diaAberto = N.hoje(); dia = diaAberto; }
   try { treino = N.resumoTreino(await N.lerTreino()); } catch (err) { avisar('Não consegui ler os treinos: ' + err.message); }
-  try { fin = N.resumoFin(N.lerFin()); erroFin = null; } catch (err) { fin = null; erroFin = err.message; }
+  lerFinancas();
   desenhar();
+  receber();
+  sincTreino();
 }
+function lerFinancas() { try { fin = N.resumoFin(N.lerFin()); erroFin = null; } catch (err) { fin = null; erroFin = err.message; } }
+// ---------- ligação com o Contas do Mês ----------
+const quadroFin = () => $('modulos').querySelector('[data-area="financas"]')?.contentWindow;
+let nuvemEm = 0, recebendo = null;
+function receber(agora) {
+  if (!N.ligacao()) return null;
+  if (recebendo) return recebendo;
+  const nuvem = agora || Date.now() - nuvemEm > 45000;
+  if (nuvem) nuvemEm = Date.now();
+  recebendo = N.receber(() => quadroFin()?.juntarNoNorte, nuvem).then((r) => {
+    if (r.mudou) lerFinancas();
+    if (r.mudou || nuvem) desenhar();
+    quadroFin()?.showIdleStatus?.();
+    return r;
+  }).catch((err) => ({ erro: err.message })).finally(() => { recebendo = null; });
+  return recebendo;
+}
+// ---------- treinos no GitHub ----------
+const T = window.NorteNuvem;
+const quadroTreino = () => $('modulos').querySelector('[data-area="treino"]');
+let treinoEm = 0, treinoVez = null, treinoEspera = null, treinoDeNovo = false;
+// Não troco os dados por baixo de quem está usando a tela de Treino nem no meio de um treino aberto nela.
+function podeTrocar(doc) {
+  const q = quadroTreino();
+  if (!q) return true;
+  if (N.linhas(doc, 'sessions').some((s) => s.status === 'in_progress')) return false;
+  return area !== 'treino' || document.hidden || !q.contentWindow?.norteMexeu;
+}
+function sincTreino(agora) {
+  if (!T.estado()) return null;
+  if (treinoVez) { treinoDeNovo ||= !!agora; return treinoVez; }
+  if (!agora && Date.now() - treinoEm < 120000) return null;
+  treinoEm = Date.now();
+  clearTimeout(treinoEspera); treinoEspera = null;
+  const antes = T.ler()?.codigo;
+  treinoVez = T.sincronizar(podeTrocar).then(async (r) => {
+    if (r.mudou) {
+      const q = quadroTreino();
+      if (q) { q.remove(); if (area === 'treino') modulo('treino'); }
+      treino = N.resumoTreino(await N.lerTreino());
+    }
+    if (r.mudou || area === 'dados' || antes !== (r.codigo ?? null)) desenhar();
+    return r;
+  }).catch((err) => ({ erro: err.message })).finally(() => {
+    treinoVez = null;
+    if (treinoDeNovo) { treinoDeNovo = false; sincTreino(true); }
+  });
+  return treinoVez;
+}
+// Chamada pela tela de Treino a cada gravação. Durante o treino junto as séries num envio a cada 3 minutos.
+async function treinoGravado() {
+  try { treino = N.resumoTreino(await N.lerTreino()); } catch { return; }
+  if (!T.estado()) return;
+  const falta = treino.aberto ? Math.max(5000, 180000 - (Date.now() - treinoEm)) : 4000;
+  clearTimeout(treinoEspera);
+  treinoEspera = setTimeout(() => sincTreino(true), falta);
+}
+window.treinoGravado = treinoGravado;
 // ---------- paisagem ----------
 const cena = window.NorteCena.criar($('cena'));
 const horaTeste = Number(new URLSearchParams(location.search).get('hora') || NaN); // ?hora=19 mostra outra hora
@@ -79,7 +139,7 @@ function modulo(id) {
   let q = $('modulos').querySelector(`[data-area="${id}"]`);
   if (!q) {
     q = h('iframe', { title: AREAS.find((a) => a[0] === id)[1], allow: 'screen-wake-lock; autoplay', className: 'abrindo' });
-    q.addEventListener('load', () => { pintar(q.contentDocument.documentElement); requestAnimationFrame(() => q.classList.remove('abrindo')); });
+    q.addEventListener('load', () => { if (!q.contentDocument) return; pintar(q.contentDocument.documentElement); requestAnimationFrame(() => q.classList.remove('abrindo')); });
     q.src = MODULOS[id];
     q.dataset.area = id;
     $('modulos').append(q);
@@ -106,6 +166,8 @@ function abrirArea() {
   ajustando = false;
   aplicarHora();
   cena?.pausar(mod);
+  if (area === 'financas') receber();
+  if (antes === 'treino' && area !== antes) sincTreino(true);
   if (mod) return;
   if (area !== antes) {
     window.scrollTo(0, 0);
@@ -242,7 +304,7 @@ function cartaoTreino() {
   return cartao('c-treino', 'treino', 'Treino',
     h('span', { className: 'grande' }, rola(n), h('small', {}, ` de ${alvo}`)),
     h('span', { className: 'anilhas', css: { '--n': Math.max(alvo, n) } }, Array.from({ length: Math.min(7, Math.max(alvo, n)) }, (_, i) => h('i', { className: i < n ? 'on' : '' }))),
-    sub(treino.aberto ? 'Em andamento' : `${ult.nome || 'Treino'}, ${quando(ult.dia)}`));
+    sub(T.estado()?.erro && T.estado().codigo !== 'offline' ? 'Sem cópia no GitHub. Veja em Ajustes.' : treino.aberto ? 'Em andamento' : `${ult.nome || 'Treino'}, ${quando(ult.dia)}`));
 }
 function cartaoFin() {
   if (erroFin) return cartao('c-fin', 'financas', 'Finanças', sub('Não consegui ler os dados: ' + erroFin));
@@ -465,10 +527,12 @@ function telaDados() {
   const parada = localStorage.getItem(FIXA) === '1';
   cena?.progresso(.99, 0, 0);
   return [
-    h('header', { className: 'cab', k: 'cab' }, h('div', {}, h('h1', {}, 'Ajustes'), h('p', {}, 'Tudo fica guardado neste aparelho.')), h('button', { className: 'redondo vidro', 'aria-label': 'Voltar para Hoje', onclick: () => ir('hoje') }, icone('x'))),
+    h('header', { className: 'cab', k: 'cab' }, h('div', {}, h('h1', {}, 'Ajustes'), h('p', {}, T.estado()?.em ? 'Tudo fica neste aparelho. Os treinos também ficam no seu GitHub.' : 'Tudo fica guardado neste aparelho.')), h('button', { className: 'redondo vidro', 'aria-label': 'Voltar para Hoje', onclick: () => ir('hoje') }, icone('x'))),
     h('section', { className: 'bloco', k: 'trazer' }, h('h2', {}, 'Trazer dos seus apps'),
       h('p', {}, 'Copia para cá os dados do Treino & Evolução e do Contas do Mês que estão neste aparelho. Os dois apps são só lidos e continuam como estão.'),
       h('button', { className: 'cheio', onclick: trazer }, 'Procurar meus dados')),
+    blocoNuvem(),
+    blocoLigacao(),
     h('section', { className: 'bloco', k: 'bk' }, h('h2', {}, 'Backup'),
       h('p', {}, 'Um arquivo só, com rotina, estudos, metas, treinos e finanças. Ele não tem senha: guarde em lugar seguro.'),
       h('div', { className: 'dois' }, h('button', { className: 'borda', onclick: exportar }, 'Baixar backup'),
@@ -476,6 +540,76 @@ function telaDados() {
       h('small', {}, 'Também aceita um arquivo de plano e os backups do Treino & Evolução (sem senha) e do Contas do Mês.')),
     cena && h('section', { className: 'bloco', k: 'cena' }, h('label', { className: 'chaveta' }, h('span', {}, h('b', {}, 'Paisagem em movimento'), h('small', {}, 'Desligue para economizar bateria.')), h('input', { type: 'checkbox', role: 'switch', checked: !parada, onchange: (ev) => { localStorage.setItem(FIXA, ev.currentTarget.checked ? '0' : '1'); cena.parar(!ev.currentTarget.checked); } }))),
   ];
+}
+const horaDe = (em) => { const x = new Date(em), d = C.dateKey(x); return `${d === N.hoje() ? 'hoje' : 'em ' + curta(d)} às ${x.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; };
+const semAlcance = (l) => [401, 403, 404, 'publico'].includes(l?.codigo);
+function blocoNuvem() {
+  const l = T.estado();
+  const estado = !l ? null : l.erro ? `${l.codigo === 'offline' ? 'Sem internet. Envio assim que ela voltar' : 'Não consegui salvar: ' + l.erro}.${l.em ? ` Última cópia ${horaDe(l.em)}.` : ''}` : l.em ? `Salvos ${horaDe(l.em)}.` : 'Conectando…';
+  return h('section', { className: 'bloco', k: 'nuvem' }, h('label', { className: 'chaveta' }, h('span', {}, h('b', {}, 'Treinos salvos no GitHub'), h('small', {}, 'Cada treino que você registra vai sozinho para o seu repositório privado.')),
+    h('input', { type: 'checkbox', role: 'switch', checked: !!l, onchange: (ev) => {
+      if (!ev.currentTarget.checked) { T.anotar({ desligado: true }); desenhar(); avisar('Desligado. Os treinos continuam neste aparelho e no GitHub.'); return; }
+      if (!T.acesso()) { desenhar(); acessoTreino(); return; }
+      T.anotar({ desligado: false }); desenhar(); salvarTreinos();
+    } })),
+    estado && h('small', { className: l.erro && l.codigo !== 'offline' ? 'erro' : '' }, estado),
+    l ? h('div', { className: 'dois' }, h('button', { className: 'borda', onclick: salvarTreinos }, 'Salvar agora'),
+      h('button', { className: 'borda', onclick: acessoTreino }, semAlcance(l) ? 'Como resolver' : 'Acesso')) : null);
+}
+async function salvarTreinos() {
+  const r = await sincTreino(true);
+  if (r) avisar(r.erro ? `Não consegui salvar: ${r.erro}.` : r.espera ? 'Treinos salvos. O que veio de outro aparelho entra quando você sair do treino.' : 'Treinos salvos no GitHub.');
+}
+function acessoTreino() {
+  const a = T.acesso(), propria = T.ler()?.acesso?.token, herda = !propria && !!N.acesso()?.token;
+  const dono = texto(a?.owner ?? (location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : ''), { required: true, autocapitalize: 'off' }), rep = texto(a?.repo ?? T.REPO, { required: true, autocapitalize: 'off' });
+  const chave = h('input', { type: 'password', autocomplete: 'off', maxLength: 300, required: !a, placeholder: propria ? 'salva; cole outra só para trocar' : herda ? 'usa a do Contas do Mês' : 'github_pat_…' });
+  janela('Acesso aos treinos', [
+    herda ? h('div', { className: 'suave' }, h('p', {}, `O Norte usa a mesma chave do Contas do Mês. Falta só ela alcançar o repositório ${rep.value}:`),
+      h('ol', { className: 'pontos' }, ['No GitHub, abra Settings e depois Developer settings.', 'Entre em Personal access tokens, Fine-grained tokens, e toque na chave do Contas.', `Em Repository access, acrescente ${rep.value}. Não gere outra chave.`, 'Salve lá e volte aqui para testar.'].map((t) => h('li', {}, t))),
+      h('p', {}, 'A chave continua a mesma: não precisa colar nada.'))
+      : h('p', { className: 'suave' }, 'Informe uma vez o repositório privado dos treinos e uma chave do GitHub com permissão de leitura e escrita em Contents.'),
+    campo('Usuário do GitHub', dono), campo('Repositório dos treinos', rep), campo('Chave', chave, 'Fica só neste aparelho e não entra no backup.')], {
+    rotulo: 'Salvar e testar',
+    salvar: () => {
+      const cfg = { owner: dono.value.trim(), repo: rep.value.trim(), token: chave.value.trim() || propria || undefined };
+      if (!cfg.owner || !cfg.repo || (!cfg.token && !herda)) return 'Preencha os três campos.';
+      T.anotar({ desligado: false, acesso: cfg, erro: null, codigo: null });
+      desenhar(); salvarTreinos();
+    },
+  });
+}
+function blocoLigacao() {
+  const l = N.ligacao(), hora = l?.em && new Date(l.em), nuvem = !!N.acesso();
+  const estado = !l ? null : l.erro ? `Última tentativa: ${l.erro}.` : hora ? `Atualizado ${C.dateKey(hora) === N.hoje() ? 'hoje' : 'em ' + curta(C.dateKey(hora))} às ${hora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${nuvem ? ', com a nuvem' : ', só com este aparelho'}.` : 'Procurando…';
+  return h('section', { className: 'bloco', k: 'liga' }, h('label', { className: 'chaveta' }, h('span', {}, h('b', {}, 'Finanças ligadas ao Contas do Mês'), h('small', {}, 'O que mudar lá aparece aqui sozinho. O que você mudar aqui não vai para lá.')),
+    h('input', { type: 'checkbox', role: 'switch', checked: !!l, onchange: (ev) => (ev.currentTarget.checked ? ligarContas() : (N.ligar(null), quadroFin()?.showIdleStatus?.(), desenhar(), avisar('Ligação desfeita. O que já veio continua aqui.'))) })),
+    estado && h('small', { className: l.erro ? 'erro' : '' }, estado),
+    l ? h('div', { className: 'dois' }, h('button', { className: 'borda', onclick: async () => { const r = await receber(true); avisar(r?.erro ? `Não atualizei: ${r.erro}.` : r?.mudou ? 'Finanças atualizadas.' : 'Já estava tudo igual.'); } }, 'Atualizar agora'),
+      h('button', { className: 'borda', onclick: informarAcesso }, 'Acesso à nuvem')) : null);
+}
+async function ligarContas() {
+  if (!N.temOriginal() && !N.acesso()) { desenhar(); informarAcesso(); return; }
+  N.ligar({ em: null, erro: null });
+  desenhar();
+  const r = await receber(true);
+  avisar(r?.erro ? `Liguei, mas a última tentativa falhou: ${r.erro}.` : 'Finanças ligadas ao Contas do Mês.');
+}
+// Só é preciso quando o Contas do Mês não está neste navegador (no iPhone, cada app guarda os dados separados).
+function informarAcesso() {
+  if (N.acesso() && !N.ligacao()?.acesso) return void janela('Acesso à nuvem', h('p', { className: 'suave' }, 'O Norte já usa a conexão que o Contas do Mês tem neste aparelho. Não precisa informar nada.'));
+  const a = N.ligacao()?.acesso, dono = texto(a?.owner ?? (location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : ''), { required: true, autocapitalize: 'off' }), rep = texto(a?.repo ?? 'contas-dados', { required: true, autocapitalize: 'off' });
+  const chave = h('input', { type: 'password', autocomplete: 'off', maxLength: 300, required: !a, placeholder: a ? 'salva; cole outra só para trocar' : 'github_pat_…' });
+  janela('Acesso à nuvem', [h('p', { className: 'suave' }, 'Para receber também o que for mudado em outro aparelho, informe os mesmos dados que você usa na sincronização do Contas do Mês. Basta uma vez, e uma chave só de leitura já serve.'), campo('Usuário do GitHub', dono), campo('Repositório dos dados', rep), campo('Chave', chave, 'Fica só neste aparelho e não entra no backup.')], {
+    rotulo: 'Ligar',
+    salvar: () => {
+      const cfg = { owner: dono.value.trim(), repo: rep.value.trim(), token: chave.value.trim() || a?.token };
+      if (!cfg.owner || !cfg.repo || !cfg.token) return 'Preencha os três campos.';
+      N.ligar({ em: null, erro: null, acesso: cfg });
+      desenhar();
+      receber(true)?.then((r) => avisar(r?.erro ? `Não consegui ligar: ${r.erro}.` : 'Finanças ligadas ao Contas do Mês.'));
+    },
+  });
 }
 const resumoArq = (x) => [
   x.treino && `${plural(N.resumoTreino(x.treino).sessoes.length, 'treino', 'treinos')} e ${plural(N.linhas(x.treino, 'weigh_ins').length, 'pesagem', 'pesagens')}`,
@@ -550,8 +684,10 @@ async function exportar() {
 window.addEventListener('hashchange', abrirArea);
 setInterval(aplicarHora, 60000);
 cena?.parar(localStorage.getItem(FIXA) === '1');
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; aplicarHora(); if (!(area in MODULOS)) atualizar(); });
-window.addEventListener('storage', (ev) => { if (ev.key === N.CHAVE) { e = N.carregar(); desenhar(); } }); // outra aba do Norte
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; aplicarHora(); if (area in MODULOS) { receber(); sincTreino(); } else atualizar(); });
+setInterval(() => { if (!document.hidden) { receber(); sincTreino(); } }, 60000);
+window.addEventListener('online', () => { receber(true); sincTreino(true); });
+window.addEventListener('storage', (ev) => { if (ev.key === N.CHAVE) { e = N.carregar(); desenhar(); } else if (ev.key === 'contas-v2') receber(); }); // outra aba do Norte
 abrirArea();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const antes = navigator.serviceWorker.controller;

@@ -2,7 +2,7 @@
 // Dados e contas do Norte, sem tela. Rotina, estudo e metas ficam em "norte-v1" (localStorage).
 // Treino e finanças continuam nos formatos dos apps de origem, em bancos próprios do Norte.
 (function (root) {
-  const C = root.ContasCore, P = root.ContasProjection, S = root.ContasSchema;
+  const C = root.ContasCore, P = root.ContasProjection, S = root.ContasSchema, J = root.ContasMerge;
   const CHAVE = 'norte-v1', FIN = 'norte-financas', DB = 'norte-treino';
   const ORIGEM = { fin: 'contas-v2', db: 'treino-evolucao-local-android-v1' }; // só leitura, sempre
   const FORMATO_TREINO = 'treino-evolucao-android-v1';
@@ -80,6 +80,37 @@
           const antes = ev.target.result;
           if (antes?.value) os.put({ id: 'recovery-before-import', value: antes.value, created_at: new Date().toISOString() });
           os.put({ id: 'primary', generation: (antes?.generation ?? 0) + 1, value: doc });
+          os.delete(ANCESTRAL); // veio um conjunto inteiro de fora: a nuvem junta tudo de novo, sem apagar nada
+        };
+      });
+    } finally { db.close(); }
+  }
+  // usados só pela sincronização (nuvem.js): a gravação só vale se ninguém mexeu nos treinos desde a leitura
+  const ANCESTRAL = 'norte-ancestral';
+  const treinoVazio = () => ({ format: FORMATO_TREINO, version: 1, base: null, overlay: { exercises: [], exercise_variants: [], sessions: [], sets: [], weigh_ins: [] }, settings: { weekly_goal: 4, templates: [] }, revision: 0, updated_at: null, last_backup_revision: 0, last_backup_at: null });
+  async function lerTreinoReg() {
+    const db = await abrir(DB, true);
+    try {
+      const os = db.transaction('documents', 'readonly').objectStore('documents');
+      const [p, a] = await Promise.all([pedido(os.get('primary')), pedido(os.get(ANCESTRAL))]);
+      return { doc: p?.value ?? null, geracao: p?.generation ?? 0, ancestral: a?.value ?? null };
+    } finally { db.close(); }
+  }
+  async function trocarTreino(doc, geracao, ancestral, guardarAntes) {
+    const db = await abrir(DB, true);
+    try {
+      return await new Promise((ok, erro) => {
+        const tx = db.transaction('documents', 'readwrite'), os = tx.objectStore('documents');
+        let feito = true;
+        tx.oncomplete = () => ok(feito); tx.onerror = tx.onabort = () => erro(tx.error);
+        os.get('primary').onsuccess = (ev) => {
+          const antes = ev.target.result;
+          if (doc) {
+            if ((antes?.generation ?? 0) !== geracao) { feito = false; return; }
+            if (guardarAntes && antes?.value) os.put({ id: 'recovery-before-import', value: antes.value, created_at: new Date().toISOString() });
+            os.put({ id: 'primary', generation: geracao + 1, value: doc });
+          }
+          os.put({ id: ANCESTRAL, value: ancestral });
         };
       });
     } finally { db.close(); }
@@ -114,6 +145,43 @@
     const antes = localStorage.getItem(FIN);
     if (antes) localStorage.setItem(FIN + '-bak', antes);
     localStorage.setItem(FIN, JSON.stringify(d));
+  }
+  // ---------- ligação com o Contas do Mês ----------
+  // Só recebe. Lê os dados do original neste aparelho e na nuvem dele e junta campo a campo:
+  // vale a alteração mais recente. Nada é gravado no original, nem aqui nem no GitHub.
+  const LIGA = 'norte-ligacao', NUVEM = { chave: 'contas-sync-v2', arquivo: 'contas-v2.json' };
+  const lerJSON = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const ligacao = () => lerJSON(LIGA);
+  const ligar = (v) => (v ? localStorage.setItem(LIGA, JSON.stringify(v)) : localStorage.removeItem(LIGA));
+  // usa o acesso que o original já tem neste aparelho; senão, o que foi informado no Norte
+  const acesso = () => { const c = lerJSON(NUVEM.chave); return c?.token ? c : ligacao()?.acesso ?? null; };
+  const temOriginal = () => localStorage.getItem(ORIGEM.fin) != null;
+  function juntarFin(outro, aberta) {
+    const tela = aberta?.(); // com a tela Finanças aberta, quem junta é ela, para não perder o que está sendo editado
+    if (tela) return tela(outro);
+    const meu = lerFin(), junto = meu ? J.mergeData(meu, outro) : outro;
+    if (meu && J.canon(junto) === J.canon(meu)) return false;
+    gravarFin(junto);
+    return true;
+  }
+  async function daNuvem(cfg) {
+    const r = await root.ContasSync.client(cfg, (...a) => fetch(...a)).pull(NUVEM.arquivo);
+    if (!r) throw new Error('não achei os dados na nuvem');
+    const v = S.validate(r.data);
+    if (v.errors.length) throw new Error(v.future ? 'o Contas do Mês tem uma versão mais nova que esta cópia' : 'os dados da nuvem não passaram na conferência');
+    return r.data;
+  }
+  async function receber(aberta, comNuvem) {
+    let mudou = false, erro = null, em = ligacao()?.em ?? null;
+    try { const d = lerFin(ORIGEM.fin); if (d) { mudou = juntarFin(d, aberta); em = Date.now(); } } catch (err) { erro = err.message; }
+    const cfg = acesso();
+    if (comNuvem && cfg) {
+      try { const d = await daNuvem(cfg); if (!ligacao()) return { mudou }; mudou = juntarFin(d, aberta) || mudou; em = Date.now(); } catch (err) { erro = err.message; }
+    } else if (!erro && !comNuvem) erro = ligacao()?.erro ?? null;
+    if (!cfg && !temOriginal()) erro = 'não encontrei os dados neste aparelho';
+    const l = ligacao();
+    if (l) ligar({ ...l, em, erro });
+    return { mudou, erro };
   }
   function resumoFin(d, dia = hoje()) {
     if (!d || !C.alive(d.bills).length) return null;
@@ -239,7 +307,7 @@
 
   root.Norte = {
     CHAVE, FIN, FONTES, hoje, data, soma, semana, dias, novoId, vazio, carregar, gravar, aviso: () => aviso,
-    lerTreino, gravarTreino, resumoTreino, linhas, lerFin, gravarFin, resumoFin,
+    lerTreino, gravarTreino, lerTreinoReg, trocarTreino, treinoVazio, resumoTreino, linhas, lerFin, gravarFin, resumoFin, ligacao, ligar, acesso, temOriginal, daNuvem, receber,
     minutosNoDia, doDia, sequencia, valorMeta, andamento, originais, backup, lerArquivo,
   };
 })(window);
