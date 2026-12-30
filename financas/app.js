@@ -325,7 +325,7 @@ function renderContas() {
       ${syncCfg ? 'Suas contas aparecem aqui assim que sincronizar.' : 'Conecte a sincronização para trazer suas contas, ou crie a primeira no +.'}
       ${syncCfg ? '' : '<button class="btn primary" id="emptySync">Conectar sincronização</button>'}
     </div>`;
-    $('emptySync')?.addEventListener('click', openSyncDialog);
+    $('emptySync')?.addEventListener('click', abrirLigacao);
     return;
   }
   if (!shown.length) {
@@ -1360,7 +1360,7 @@ function setSyncStatus(text, cls = '') {
   el.title = text;
 }
 function showIdleStatus() {
-  if (!syncCfg) return setSyncStatus('não sincronizado');
+  if (!syncCfg) return statusLigacao();
   if (syncError) return setSyncStatus(`pendente: ${syncError.message}`, 'err');
   if (dirty) return setSyncStatus('alterações pendentes', 'busy');
   const t = new Date(syncCfg.lastOk).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -1371,6 +1371,23 @@ function scheduleSync(delay = 1500) {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(syncNow, delay);
 }
+// ---------- Norte: o que chega do Contas do Mês ----------
+function juntarNoNorte(outro) {
+  if (readOnly) return false;
+  const junto = M.mergeData(data, outro);
+  if (M.canon(junto) === M.canon(data)) return false;
+  data = junto;
+  last = clone(data);
+  hideToast(); // desfazer agora apagaria o que chegou
+  saveLocal();
+  if (!reordering && document.activeElement?.type !== 'range') render();
+  return true;
+}
+function statusLigacao() {
+  const l = readJSON('norte-ligacao');
+  setSyncStatus(!l ? 'ligar ao Contas do Mês' : l.erro ? `Contas do Mês: ${l.erro}` : 'ligado ao Contas do Mês', !l ? '' : l.erro ? 'err' : 'ok');
+}
+function abrirLigacao() { if (parent !== window) parent.location.hash = 'dados'; else openSyncDialog(); }
 async function syncNow() {
   if (!syncCfg || readOnly) return;
   if (syncBusy) { syncAgain = true; return; }
@@ -1436,7 +1453,7 @@ function openSyncDialog() {
 }
 $('syncBtn').addEventListener('click', openSyncDialog);
 $('syncStatus').addEventListener('click', () => {
-  if (!syncCfg) return openSyncDialog();
+  if (!syncCfg) return abrirLigacao();
   if (syncError?.code === 'sumiu') {
     if (!confirm('O arquivo de dados não está mais na nuvem. Criar de novo com os dados deste aparelho?\n\nSe outro aparelho tiver dados mais novos, abra ele primeiro.')) return;
     writeSyncCfg({ ...syncCfg, seen: false });
@@ -1550,6 +1567,7 @@ async function start() {
   } else readOnly = 'O arquivo de dados deste aparelho está danificado. Nada será gravado, para não perder a chance de recuperar.';
   render();
   showIdleStatus();
+  window.juntarNoNorte = juntarNoNorte; // só depois de abrir os dados daqui
   if (syncCfg) syncNow();
   // no navegador do celular: permite instalar e abrir sem internet
   if (false && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
