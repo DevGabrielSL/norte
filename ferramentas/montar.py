@@ -75,6 +75,26 @@ def copiar_treino(dest):
     (dest / 'manifest.webmanifest').unlink()
 
 
+PONTE = """// ---------- Norte: o que chega do Contas do Mês ----------
+function juntarNoNorte(outro) {
+  if (readOnly) return false;
+  const junto = M.mergeData(data, outro);
+  if (M.canon(junto) === M.canon(data)) return false;
+  data = junto;
+  last = clone(data);
+  hideToast(); // desfazer agora apagaria o que chegou
+  saveLocal();
+  if (!reordering && document.activeElement?.type !== 'range') render();
+  return true;
+}
+function statusLigacao() {
+  const l = readJSON('norte-ligacao');
+  setSyncStatus(!l ? 'ligar ao Contas do Mês' : l.erro ? `Contas do Mês: ${l.erro}` : 'ligado ao Contas do Mês', !l ? '' : l.erro ? 'err' : 'ok');
+}
+function abrirLigacao() { if (parent !== window) parent.location.hash = 'dados'; else openSyncDialog(); }
+"""
+
+
 def copiar_financas(dest):
     z = zipfile.ZipFile(io.BytesIO(baixar(FINANCAS)))
     for nome in z.namelist():
@@ -95,6 +115,12 @@ def copiar_financas(dest):
     a = trocar(a, "readJSON('contas-sync')", "readJSON('norte-financas-sync-v1')", 1)
     a = trocar(a, "'contas-dados'", "'norte-dados'", 1)
     a = trocar(a, "if (!window.api && 'serviceWorker' in navigator", "if (false && 'serviceWorker' in navigator", 1)
+    # ligação com o Contas do Mês: a casca do Norte entrega os dados e a tela aberta junta campo a campo
+    a = trocar(a, "  if (syncCfg) syncNow();\n", "  window.juntarNoNorte = juntarNoNorte; // só depois de abrir os dados daqui\n  if (syncCfg) syncNow();\n", 1)
+    a = trocar(a, "if (!syncCfg) return setSyncStatus('não sincronizado');", "if (!syncCfg) return statusLigacao();", 1)
+    a = trocar(a, "if (!syncCfg) return openSyncDialog();", "if (!syncCfg) return abrirLigacao();", 1)
+    a = trocar(a, "$('emptySync')?.addEventListener('click', openSyncDialog);", "$('emptySync')?.addEventListener('click', abrirLigacao);", 1)
+    a = trocar(a, "async function syncNow() {", PONTE + "async function syncNow() {", 1)
     gravar('app.js', a)
     s = ler('sync.js')
     gravar('sync.js', trocar(s, "FILE = 'contas-v2.json', FILE_V1 = 'contas.json'", "FILE = 'norte-financas.json', FILE_V1 = 'norte-financas-v1.json'", 1))
