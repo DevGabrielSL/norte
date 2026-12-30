@@ -1,6 +1,6 @@
 # Norte
 
-App pessoal para o celular: rotina, treino, finanças, estudo e metas num lugar só. Site estático, sem servidor.
+App pessoal para o celular: rotina, treino, finanças, estudo e metas num lugar só. Site estático, sem servidor, publicado pelo GitHub Pages.
 
 - `index.html`, `app.js`, `style.css`: telas Hoje, Rotina, Estudo, Metas e Ajustes.
 - `telas.js`: telas de apoio (Corrida e corpo, Fim de semana, Trimestres, Trabalho e Dinheiro do plano), pausas, horários e ponto de restauração. Carrega antes de `app.js`.
