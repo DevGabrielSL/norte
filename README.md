@@ -60,7 +60,7 @@ Um site sem servidor não avisa com o app fechado: o Notification Triggers, que 
 
 ## Histórico de outro app
 
-`acervo` guarda registros antigos só para consulta, no banco `norte-acervo` do aparelho. Não entra em hábitos, metas ou sequências, não vai para o GitHub e só sai no arquivo de backup. A gravação é lida de volta e comparada antes de o app dizer que deu certo.
+`acervo` guarda registros antigos só para consulta, no banco `norte-acervo` do aparelho. Não entra em hábitos, metas ou sequências. Com *Salvar no GitHub* ligado, vai para `norte-acervo.json` no mesmo repositório privado e chega aos outros aparelhos. Essa junção só acrescenta: desfazer a importação tira o histórico deste aparelho e não apaga da nuvem nem dos outros. A gravação é lida de volta e comparada antes de o app dizer que deu certo.
 
 ## Arquivo de plano
 

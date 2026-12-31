@@ -255,6 +255,6 @@ function blocoPonto() {
   return p && h('section', { className: 'bloco', k: 'ponto' }, h('h2', {}, 'Ponto de restauração'), h('p', {}, `Como estava antes de: ${p.motivo}, ${horaDe(p.em)}.`),
     h('button', { className: 'borda', onclick: async () => {
       if (!await confirmar('Voltar a esse ponto?', 'Rotina, estudos, metas e finanças voltam a como estavam. O que você registrou depois sai. Os treinos não mudam.', 'Voltar')) return;
-      try { T.desfizTudo(); await N.voltarPonto(); acervos = null; e = N.carregar(); agendarRotina(300); $('modulos').replaceChildren(); await atualizar(); avisar('Pronto, voltou a como estava.'); } catch (err) { avisar('Não consegui voltar: ' + err.message); }
+      try { T.desfizTudo(); if (p.acervo) T.naoTrazer(p.acervo); await N.voltarPonto(); acervos = null; e = N.carregar(); agendarRotina(300); $('modulos').replaceChildren(); await atualizar(); avisar('Pronto, voltou a como estava.'); } catch (err) { avisar('Não consegui voltar: ' + err.message); }
     } }, 'Voltar a esse ponto'));
 }

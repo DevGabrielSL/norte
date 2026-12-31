@@ -1,5 +1,5 @@
 'use strict';
-// Treinos (norte-treino.json) e rotina, estudos e metas (norte-rotina.json) num repositório privado do GitHub.
+// Treinos (norte-treino.json), rotina, estudos e metas (norte-rotina.json) e histórico (norte-acervo.json) num repositório privado do GitHub.
 // Junta três versões: a deste aparelho, a da nuvem e a última em que as duas eram iguais ("ancestral").
 // Assim dá para saber o que cada lado criou, mudou ou apagou, mesmo sem hora em cada registro.
 (function (root) {
@@ -321,6 +321,37 @@
     }
     throw erro('outro aparelho está gravando agora; tento de novo daqui a pouco', 'conflito');
   }
+  // ---------- histórico para consulta ----------
+  // Quase não muda: o conteúdo só é baixado quando aparece algo novo. Aqui só se acrescenta: desfazer uma importação
+  // tira o histórico deste aparelho e anota para não trazer de volta, sem apagar da nuvem nem dos outros.
+  const ARQ_ACERVO = 'norte-acervo.json', ANC_ACERVO = 'norte-nuvem-acervo';
+  const lerAnc = () => { try { return JSON.parse(localStorage.getItem(ANC_ACERVO)) || {}; } catch { return {}; } };
+  const anotarFora = (fn) => { const g = lerAnc(); localStorage.setItem(ANC_ACERVO, JSON.stringify({ ...g, fora: fn(g.fora || []) })); };
+  const naoTrazer = (chave) => anotarFora((l) => [...new Set([...l, chave])]), podeTrazer = (chave) => anotarFora((l) => l.filter((k) => k !== chave));
+  function lerAcervoNuvem(j) {
+    if (j?.app !== 'norte-acervo' || !Array.isArray(j.acervos)) throw erro('o arquivo do histórico na nuvem não foi reconhecido; nada foi alterado', 'invalido');
+    if (j.version !== 1) throw erro('o histórico na nuvem é de uma versão mais nova do Norte', 'futuro');
+    try { return j.acervos.map((a) => N.conferirAcervo(a)); } catch (err) { throw erro('o histórico na nuvem não passou na conferência: ' + err.message, 'invalido'); }
+  }
+  async function rodadaAcervo() {
+    const cfg = acesso(), onde = `${cfg.owner}/${cfg.repo}`, gh = github(cfg, ARQ_ACERVO);
+    if (conferido !== onde + cfg.token) { await gh.conferirRepo(); conferido = onde + cfg.token; }
+    for (let i = 0; i < 5; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 300 * 2 ** i));
+      const sha = await gh.versao(), daqui = await N.lerAcervos(), tem = new Set(daqui.map((a) => a.chave)), g = lerAnc(), meu = g.onde === onde ? g : {}, fora = new Set(g.fora || []);
+      if (!sha && meu.sha) throw erro('o arquivo do histórico sumiu da nuvem. Nada foi recriado', 'sumiu');
+      if (!sha && !daqui.length) return { mudou: false };
+      if (sha && meu.sha === sha && daqui.every((a) => meu.nuvem.includes(a.chave)) && meu.nuvem.every((k) => tem.has(k) || fora.has(k))) return { mudou: false };
+      const rem = sha ? lerAcervoNuvem(await gh.baixar(sha)) : [], la = new Set(rem.map((a) => a.chave));
+      const novos = rem.filter((a) => !tem.has(a.chave) && !fora.has(a.chave)), envia = daqui.filter((a) => !la.has(a.chave)), todos = [...rem, ...envia];
+      for (const a of novos) await N.gravarAcervo(a);
+      const nova = envia.length ? await gh.gravar({ app: 'norte-acervo', version: 1, atualizado: new Date().toISOString(), acervos: todos }, sha, `Histórico: ${todos.reduce((n, a) => n + a.itens.length, 0)} registros`) : sha;
+      if (!nova) continue;
+      localStorage.setItem(ANC_ACERVO, JSON.stringify({ onde, sha: nova, nuvem: todos.map((a) => a.chave), fora: lerAnc().fora || [] }));
+      return { mudou: novos.length > 0, enviou: envia.length > 0 };
+    }
+    throw erro('outro aparelho está gravando agora; tento de novo daqui a pouco', 'conflito');
+  }
   // um envio por vez: o GitHub recusa duas gravações simultâneas no mesmo repositório
   let fila = Promise.resolve();
   const naFila = (fn) => { const p = fila.then(fn); fila = p.catch(() => {}); return p; };
@@ -334,6 +365,10 @@
     }
     if (!ler()?.desligado) anotar({ rotina: s });
     return r;
+  });
+  const sincronizarAcervo = () => naFila(async () => {
+    if (!estado()) return { mudou: false };
+    try { return await rodadaAcervo(); } catch (err) { conferido = null; return { mudou: false, erro: err.message, codigo: err.code }; }
   });
   const desfizTudo = () => localStorage.setItem(CERTEZA, '1');
   const esquecerRotina = () => localStorage.removeItem(ANC_ROTINA); // depois de restaurar um backup, junta em vez de apagar
@@ -352,5 +387,5 @@
     }
   }
 
-  root.NorteNuvem = { ARQUIVO, REPO, estado, acesso, anotar, ler, sincronizar, sincronizarRotina, esquecerRotina, desfizTudo, juntarRotina, juntar, conferir, limpar, conteudo, casar };
+  root.NorteNuvem = { ARQUIVO, REPO, estado, acesso, anotar, ler, sincronizar, sincronizarRotina, sincronizarAcervo, naoTrazer, podeTrazer, esquecerRotina, desfizTudo, juntarRotina, juntar, conferir, limpar, conteudo, casar };
 })(window);

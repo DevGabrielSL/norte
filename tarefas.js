@@ -124,13 +124,13 @@ function telaAcervo() {
   cena?.progresso(.3, 0, 0);
   if (acervos && !todos.length) return [topoSub('Histórico'), h('p', { className: 'suave', k: 'nada' }, 'Nenhum histórico importado.')];
   return [topoSub('Histórico', `${plural(todos.length, 'registro', 'registros')}, só para consulta`),
-    h('p', { className: 'bloco', k: 'dica' }, 'Nada daqui conta nas metas, nos hábitos ou nas sequências, e nada disso vai para o GitHub. Uma tarefa concluída lá não prova que a atividade aconteceu naquele dia.'),
+    h('p', { className: 'bloco', k: 'dica' }, 'Nada daqui conta nas metas, nos hábitos ou nas sequências. Com “Salvar no GitHub” ligado, ele chega sozinho aos seus outros aparelhos, pelo repositório privado. Uma tarefa concluída lá não prova que a atividade aconteceu naquele dia.'),
     h('div', { k: 'busca', className: 'busca' }, icone('magnifying-glass'), h('input', { type: 'search', 'aria-label': 'Procurar no histórico', placeholder: 'Procurar', value: buscaAc, autocomplete: 'off', oninput: (ev) => { buscaAc = ev.currentTarget.value; qtdAc = 40; desenhar(); } })),
     h('div', { k: 'tipo' }, segmento([['feita', 'Concluídas'], ['aberta', 'Em aberto'], ['nota', 'Notas']], tipoAc, (v) => { tipoAc = v; qtdAc = 40; desenhar(); }, 'Tipo')),
     h('p', { className: 'sub', k: 'n' }, plural(l.length, 'registro', 'registros')),
     h('ul', { className: 'lista', k: 'l' }, l.slice(0, qtdAc).map((i) => h('li', { k: i.id }, h('button', { 'aria-expanded': String(itemAc === i.id), onclick: () => { itemAc = itemAc === i.id ? null : i.id; desenhar(); } }, h('span', { className: 'par' }, h('span', {}, i.t || 'Sem título', h('small', {}, [i.g, i.s === 'abandonada' && 'abandonada'].filter(Boolean).join(', '))), h('span', {}, i.d ? `${curta(i.d)}/${i.d.slice(2, 4)}` : ''))),
       itemAc === i.id ? h('div', { className: 'dentro', k: 'd' }, i.x ? h('p', { className: 'sub nota' }, i.x) : null, i.i?.length ? h('ul', { className: 'pontos' }, i.i.map(([n, ok]) => h('li', {}, `${n}${ok ? ' (feito)' : ''}`))) : null, !i.x && !i.i?.length ? h('p', { className: 'sub' }, 'Sem mais detalhes.') : null,
-        i.s === 'aberta' ? h('button', { className: 'leve', onclick: () => editarTarefa(null, { nome: i.t.slice(0, 120), nota: (i.x ?? '').slice(0, 2000), itens: (i.i || []).map(([n]) => ({ nome: n })), local: true }) }, 'Criar tarefa a partir desta') : null) : null))),
+        i.s === 'aberta' ? h('button', { className: 'leve', onclick: () => editarTarefa(null, { nome: i.t.slice(0, 120), nota: (i.x ?? '').slice(0, 2000), itens: (i.i || []).map(([n]) => ({ nome: n })) }) }, 'Criar tarefa a partir desta') : null) : null))),
     l.length > qtdAc ? h('button', { k: 'mais', className: 'borda', onclick: () => { qtdAc += 80; desenhar(); } }, 'Mostrar mais') : null];
 }
 const blocoAcervo = () => (acervos?.length ? h('section', { className: 'bloco', k: 'acervo' }, h('h2', {}, 'Histórico'), acervos.map((a) => h('p', {}, `${a.titulo}: ${plural(a.itens.length, 'registro', 'registros')}.`)), h('button', { className: 'borda', onclick: () => ir('acervo') }, 'Consultar')) : null);

@@ -529,7 +529,7 @@
   }
   // ---------- acervo ----------
   // Histórico trazido de outro aplicativo, só para consulta. Fica em um banco à parte, não entra em
-  // hábitos, metas ou sequências e nunca vai para o GitHub. Sai do aparelho só no arquivo de backup.
+  // hábitos, metas ou sequências. Vai para um arquivo próprio no repositório privado (nuvem.js) e para o backup.
   const DB_ACERVO = 'norte-acervo', TIPOS_ACERVO = ['feita', 'aberta', 'nota', 'abandonada'];
   function conferirAcervo(a) {
     if (!a || typeof a.chave !== 'string' || typeof a.titulo !== 'string' || !Array.isArray(a.itens)) throw new Error('histórico inválido');
@@ -611,7 +611,7 @@
     CHAVE, FIN, FONTES, hoje, data, soma, semana, dias, novoId, vazio, carregar, gravar, aviso: () => aviso,
     lerTreino, gravarTreino, lerTreinoReg, trocarTreino, treinoVazio, resumoTreino, linhas, lerFin, gravarFin, resumoFin, ligacao, ligar, acesso, temOriginal, daNuvem, receber,
     LISTAS, MAPAS, TIPOS, SITUACOES, PASSOS, REFEICOES, sabadoDe, fdsOk, pausa, valeNoDia, itensFeitos, minAlvo, familia, previstoNoDia, alvoSemana, alvoMateria, minutosEntre, diasForca, diasCorrida,
-    desce, cumpre, tendencia, noTrimestre, fimTri, trabalho, dinheiro, flexivel, noMes, abertaT, dataT, passouT, ordemT, tarefasDoDia, lerAcervos, gravarAcervo, tirarAcervo, ponto, criarPonto, voltarPonto,
+    desce, cumpre, tendencia, noTrimestre, fimTri, trabalho, dinheiro, flexivel, noMes, abertaT, dataT, passouT, ordemT, tarefasDoDia, conferirAcervo, lerAcervos, gravarAcervo, tirarAcervo, ponto, criarPonto, voltarPonto,
     minutosNoDia, doDia, situacao, registro, conferir, sequencia, valorMeta, andamento, limitesFin, gravarLimites, originais, backup, lerArquivo,
   };
 })(window);

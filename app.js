@@ -49,6 +49,7 @@ async function atualizar() {
   receber();
   sincTreino();
   sincRotina();
+  sincAcervo();
 }
 function lerFinancas() { try { fin = N.resumoFin(N.lerFin()); erroFin = null; } catch (err) { fin = null; erroFin = err.message; } }
 // ---------- ligação com o Contas do Mês ----------
@@ -131,6 +132,16 @@ function sincRotina(agora) {
     return r;
   });
   return rotinaVez;
+}
+// ---------- histórico no GitHub ----------
+let acervoEm = 0;
+async function sincAcervo(agora) {
+  if (!T.estado() || (!agora && Date.now() - acervoEm < 600000)) return null;
+  acervoEm = Date.now();
+  const r = await T.sincronizarAcervo();
+  if (r.erro) acervoEm = Date.now() - 480000; // tenta de novo em 2 minutos
+  if (r.mudou) { await relerAcervos(); avisar('O histórico chegou do seu repositório.'); }
+  return r;
 }
 // ---------- paisagem ----------
 const cena = window.NorteCena.criar($('cena'));
@@ -738,7 +749,7 @@ const semAlcance = (l) => [401, 403, 404, 'publico'].includes(l?.codigo);
 function blocoNuvem() {
   const c = T.estado(), l = c && (!c.erro && c.rotina?.erro ? { ...c.rotina, em: Math.min(c.em, c.rotina.em) || null } : c);
   const estado = !l ? null : l.erro ? `${l.codigo === 'offline' ? 'Sem internet. Envio assim que ela voltar' : 'Não consegui salvar: ' + l.erro}.${l.em ? ` Última cópia ${horaDe(l.em)}.` : ''}` : l.em ? `Salvos ${horaDe(l.em)}.` : 'Conectando…';
-  return h('section', { className: 'bloco', k: 'nuvem' }, h('label', { className: 'chaveta' }, h('span', {}, h('b', {}, 'Salvar no GitHub'), h('small', {}, 'Treinos, rotina, estudos e metas vão sozinhos para o seu repositório privado.')),
+  return h('section', { className: 'bloco', k: 'nuvem' }, h('label', { className: 'chaveta' }, h('span', {}, h('b', {}, 'Salvar no GitHub'), h('small', {}, 'Treinos, rotina, tarefas, estudos, metas e histórico vão sozinhos para o seu repositório privado.')),
     h('input', { type: 'checkbox', role: 'switch', checked: !!l, onchange: (ev) => {
       if (!ev.currentTarget.checked) { T.anotar({ desligado: true }); desenhar(); avisar('Desligado. O que já foi salvo continua aqui e no GitHub.'); return; }
       if (!T.acesso()) { desenhar(); acessoTreino(); return; }
@@ -749,7 +760,7 @@ function blocoNuvem() {
       h('button', { className: 'borda', onclick: acessoTreino }, semAlcance(l) ? 'Como resolver' : 'Acesso')) : null);
 }
 async function salvarTreinos() {
-  const [r, h2] = await Promise.all([sincTreino(true), sincRotina(true)]), ruim = r?.erro || h2?.erro;
+  const [r, h2, h3] = await Promise.all([sincTreino(true), sincRotina(true), sincAcervo(true)]), ruim = r?.erro || h2?.erro || h3?.erro;
   if (r) avisar(ruim ? `Não consegui salvar: ${ruim}.` : r.espera ? 'Treinos salvos. O que veio de outro aparelho entra quando você sair do treino.' : 'Tudo salvo no GitHub.');
 }
 function acessoTreino() {
@@ -831,7 +842,7 @@ function escolherPlano(p) {
   const pausas = (p.pausas || []).map((x) => item(x, e.pausas, `${curta(x.de)} a ${curta(x.ate)}`)), horarios = (p.horarios || []).map((x) => item(x, e.horarios, [x.hora || 'a definir', x.nota].filter(Boolean).join(', ')));
   const f = N.limitesFin(p), orc = f.itens.map((o) => { const i = item(o.x, null, o.detalhe); if (o.ja) { i.c.checked = false; i.c.disabled = true; i.el.querySelector('small').textContent = o.ja; } return i; }), lims = (p.limites || []).map((x) => item(x, e.limites, `${reais(x.cents)} a cada ${x.meses} meses`));
   const tars = (p.tarefas || []).map((x) => item(x, e.tarefas, [CATEGORIAS[x.categoria], x.prazo ? `até ${curta(x.prazo)}/${x.prazo.slice(0, 4)}` : x.dia && `${curta(x.dia)}/${x.dia.slice(0, 4)}${x.hora ? ` às ${x.hora}` : ''}`, x.itens?.length && `${x.itens.length} itens`, x.aviso].filter(Boolean).join(', ')));
-  const jaAc = p.acervo && acervos?.some((a) => a.chave === p.acervo.chave), acv = p.acervo ? [item({ nome: `${plural(p.acervo.itens.length, 'registro', 'registros')} para consulta`, marcado: !jaAc }, null, jaAc ? 'Já está no Norte' : 'Fica só neste aparelho. Não conta em metas, hábitos nem sequências')] : [];
+  const jaAc = p.acervo && acervos?.some((a) => a.chave === p.acervo.chave), acv = p.acervo ? [item({ nome: `${plural(p.acervo.itens.length, 'registro', 'registros')} para consulta`, marcado: !jaAc }, null, jaAc ? 'Já está no Norte' : 'Só para consulta. Não conta em metas, hábitos nem sequências')] : [];
   if (jaAc) acv[0].c.disabled = true;
   const jaHoras = e.horasSemana === p.horasSemana && (e.horasDesde ?? null) === (p.inicio ?? null), hs = p.horasSemana ? [item({ nome: `${num(p.horasSemana)}h de estudo por semana`, marcado: !jaHoras }, null, jaHoras ? 'Já está no Norte' : p.inicio ? `Cobrado a partir de ${curta(p.inicio)}` : 'A partir de hoje')] : [];
   if (jaHoras && hs[0]) hs[0].c.disabled = true;
@@ -841,7 +852,7 @@ function escolherPlano(p) {
   janela(typeof p.titulo === 'string' ? p.titulo : 'Importar plano', [h('p', { className: 'suave' }, 'Confira e escolha o que entra. Seus registros não são apagados, e dá para voltar atrás em Ajustes.'),
     p.avisos?.length ? h('details', { className: 'depois', open: true }, h('summary', {}, 'O que eu notei'), h('ul', { className: 'pontos' }, p.avisos.map((t) => h('li', {}, t)))) : null,
     p.mapa?.length ? h('details', { className: 'depois' }, h('summary', {}, `Para onde vai cada coisa (${p.mapa.length})`), h('ul', { className: 'lista' }, p.mapa.map((x) => h('li', {}, h('span', { className: 'par linha' }, h('span', {}, x.de, h('small', {}, x.para))))))) : null,
-    grupo('Histórico', acv), grupo('Tarefas', tars, 'Marcadas como “só neste aparelho”: não vão para o GitHub. Dá para mudar em cada uma.'),
+    grupo('Histórico', acv), grupo('Tarefas', tars, p.tarefas?.some((t) => t.local) ? 'Algumas vêm como “só neste aparelho” e não vão para o GitHub. Dá para mudar em cada uma.' : null),
     grupo('Metas', metas), grupo('Estudo', [...hs, ...mats]), grupo('Rotina', habs), habs.length ? campo('A rotina começa em', desde) : null, grupo('Férias e pausas', pausas), grupo('Horários', horarios), grupo('Dinheiro', [...orc, ...lims], 'Entram só nas Finanças do Norte. O Contas do Mês não muda.')], {
     rotulo: 'Adicionar ao Norte',
     salvar: () => {
@@ -861,7 +872,8 @@ function escolherPlano(p) {
         for (const { x } of tf) { const n = limpo(x); e.tarefas.push({ id: id(x), ...n, meta: e.metas.find((y) => n.meta && y.chave === n.meta)?.id ?? null, itens: (n.itens || []).map((i) => ({ id: N.novoId().slice(0, 8), ok: false, ...i })) }); }
         if (h7) { e.horasSemana = p.horasSemana; e.horasDesde = p.inicio ?? null; }
       }, `${plural(total, 'item adicionado', 'itens adicionados')} ao Norte`);
-      if (ac) N.gravarAcervo(p.acervo).then((n) => { avisar(`${plural(n, 'registro guardado e conferido', 'registros guardados e conferidos')}.`); }).catch((err) => avisar(`Não consegui guardar o histórico: ${err.message}. Importe o arquivo de novo.`)).finally(relerAcervos);
+      if (ac) T.podeTrazer(p.acervo.chave);
+      if (ac) N.gravarAcervo(p.acervo).then((n) => { sincAcervo(true); avisar(`${plural(n, 'registro guardado e conferido', 'registros guardados e conferidos')}.`); }).catch((err) => avisar(`Não consegui guardar o histórico: ${err.message}. Importe o arquivo de novo.`)).finally(relerAcervos);
     },
   });
 }
@@ -877,8 +889,8 @@ async function aplicar(titulo, x, erros) {
           if (x.norte || x.fin) N.criarPonto(titulo.toLowerCase(), e);
           if (x.treino) await N.gravarTreino(x.treino);
           if (x.fin) N.gravarFin(x.fin);
-          for (const a of x.acervos || []) await N.gravarAcervo(a);
-          acervos = null;
+          for (const a of x.acervos || []) { T.podeTrazer(a.chave); await N.gravarAcervo(a); }
+          acervos = null; acervoEm = 0;
           if (x.norte) { T.esquecerRotina(); N.gravar(x.norte); e = N.carregar(); agendarRotina(); }
           $('modulos').replaceChildren(); // os módulos abrem de novo já com os dados trazidos
           navigator.storage?.persist?.();
@@ -901,9 +913,9 @@ async function exportar() {
 window.addEventListener('hashchange', abrirArea);
 setInterval(aplicarHora, 60000);
 cena?.parar(localStorage.getItem(FIXA) === '1');
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rotinaEspera) sincRotina(true); return; } aplicarHora(); if (area in MODULOS) { receber(); sincTreino(); sincRotina(); } else atualizar(); });
-setInterval(() => { if (!document.hidden) { receber(); sincTreino(); sincRotina(); } }, 60000);
-window.addEventListener('online', () => { receber(true); sincTreino(true); sincRotina(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rotinaEspera) sincRotina(true); return; } aplicarHora(); if (area in MODULOS) { receber(); sincTreino(); sincRotina(); sincAcervo(); } else atualizar(); });
+setInterval(() => { if (!document.hidden) { receber(); sincTreino(); sincRotina(); sincAcervo(); } }, 60000);
+window.addEventListener('online', () => { receber(true); sincTreino(true); sincRotina(true); sincAcervo(true); });
 window.addEventListener('storage', (ev) => { if (ev.key === N.CHAVE) { e = N.carregar(); desenhar(); } else if (ev.key === 'contas-v2') receber(); }); // outra aba do Norte
 abrirArea();
 relerAcervos();
