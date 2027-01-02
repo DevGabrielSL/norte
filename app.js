@@ -128,10 +128,29 @@ function sincRotina(agora) {
   }).catch((err) => ({ erro: err.message })).then((r) => {
     rotinaVez = null;
     if (rotinaDeNovo) { rotinaDeNovo = false; agendarRotina(300); } else if (r.espera) agendarRotina(6000);
+    aplicarLimites();
     if (r.mudou || area === 'rotina' || area === 'dados') desenhar();
     return r;
   });
   return rotinaVez;
+}
+// ---------- limites do plano ----------
+// Vieram de outro aparelho junto com as metas: entram uma única vez nas Finanças daqui. O que já existe não é trocado,
+// e um limite que a pessoa apagou depois não volta.
+const LIMITES = 'norte-limites-ok';
+function aplicarLimites() {
+  const p = e.planoFin;
+  if (!p || area === 'financas' || (N.ligacao() && !localStorage.getItem(N.FIN))) return; // com Finanças na tela, ou ainda sem os dados do Contas, espera
+  let vistos = []; try { vistos = JSON.parse(localStorage.getItem(LIMITES)) || []; } catch { /* nenhum ainda */ }
+  const novos = N.limitesFin(p).itens.filter((i) => !vistos.includes(i.x.chave)), entra = novos.filter((i) => !i.ja);
+  if (!novos.length) return;
+  if (entra.length) {
+    try { N.gravarLimites(entra.map((i) => i.x)); } catch { return; }
+    $('modulos').querySelector('[data-area="financas"]')?.remove();
+    lerFinancas();
+    avisar(`${plural(entra.length, 'limite do plano entrou', 'limites do plano entraram')} em Finanças.`);
+  }
+  localStorage.setItem(LIMITES, JSON.stringify([...vistos, ...novos.map((i) => i.x.chave)]));
 }
 // ---------- histórico no GitHub ----------
 let acervoEm = 0;
@@ -853,7 +872,7 @@ function escolherPlano(p) {
     p.avisos?.length ? h('details', { className: 'depois', open: true }, h('summary', {}, 'O que eu notei'), h('ul', { className: 'pontos' }, p.avisos.map((t) => h('li', {}, t)))) : null,
     p.mapa?.length ? h('details', { className: 'depois' }, h('summary', {}, `Para onde vai cada coisa (${p.mapa.length})`), h('ul', { className: 'lista' }, p.mapa.map((x) => h('li', {}, h('span', { className: 'par linha' }, h('span', {}, x.de, h('small', {}, x.para))))))) : null,
     grupo('Histórico', acv), grupo('Tarefas', tars, p.tarefas?.some((t) => t.local) ? 'Algumas vêm como “só neste aparelho” e não vão para o GitHub. Dá para mudar em cada uma.' : null),
-    grupo('Metas', metas), grupo('Estudo', [...hs, ...mats]), grupo('Rotina', habs), habs.length ? campo('A rotina começa em', desde) : null, grupo('Férias e pausas', pausas), grupo('Horários', horarios), grupo('Dinheiro', [...orc, ...lims], 'Entram só nas Finanças do Norte. O Contas do Mês não muda.')], {
+    grupo('Metas', metas), grupo('Estudo', [...hs, ...mats]), grupo('Rotina', habs), habs.length ? campo('A rotina começa em', desde) : null, grupo('Férias e pausas', pausas), grupo('Horários', horarios), grupo('Dinheiro', [...orc, ...lims], 'Entram só nas Finanças do Norte. O Contas do Mês não muda. Com “Salvar no GitHub” ligado, estes limites também chegam aos seus outros aparelhos; suas contas, não.')], {
     rotulo: 'Adicionar ao Norte',
     salvar: () => {
       const sim = (l) => l.filter((i) => i.c.checked), m = sim(metas), t = sim(mats), r = sim(habs), h7 = sim(hs).length, o = sim(orc), tf = sim(tars), ac = sim(acv).length, resto = [[pausas, 'pausas'], [horarios, 'horarios'], [lims, 'limites']].flatMap(([l, k]) => sim(l).map((i) => [k, i.x]));
@@ -870,6 +889,7 @@ function escolherPlano(p) {
         for (const { x, velhos: [v] } of m) { const n = { ref: null, base: 0, unidade: '', inicio: null, fim: null, alvo: null, rascunho: false, marcos: null, nota: '', ...limpo(x) }; if (v) Object.assign(v, n); else e.metas.push({ id: id(x), valor: n.base ?? 0, ...n }); }
         for (const [k, x] of resto) e[k].push({ id: id(x), ...limpo(x) });
         for (const { x } of tf) { const n = limpo(x); e.tarefas.push({ id: id(x), ...n, meta: e.metas.find((y) => n.meta && y.chave === n.meta)?.id ?? null, itens: (n.itens || []).map((i) => ({ id: N.novoId().slice(0, 8), ok: false, ...i })) }); }
+        if (o.length) { const l = o.map(({ x: { marcado, reserva, ...x } }) => [reserva, x]), nv = l.filter(([r]) => !r).map(([, x]) => x); e.planoFin = { orcamentos: [...(e.planoFin?.orcamentos || []).filter((y) => !nv.some((x) => x.chave === y.chave)), ...nv], reserva: l.find(([r]) => r)?.[1] ?? e.planoFin?.reserva ?? null }; }
         if (h7) { e.horasSemana = p.horasSemana; e.horasDesde = p.inicio ?? null; }
       }, `${plural(total, 'item adicionado', 'itens adicionados')} ao Norte`);
       if (ac) T.podeTrazer(p.acervo.chave);

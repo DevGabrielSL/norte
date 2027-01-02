@@ -33,7 +33,7 @@ A junção compara três versões (aparelho, nuvem e a última em que as duas er
 
 ### Rotina, estudos e metas no GitHub
 
-Vão para `norte-rotina.json`, no mesmo repositório e com a mesma chave dos treinos, cerca de 3 segundos depois de cada mudança. Em `norte.feitos`, cada dia guarda `1` (fiz) ou `0` (não fiz) por hábito; sem número, o dia não foi marcado. O campo `registro` repete isso com os nomes (`feito`, `nao_feito`, `sem_marcar`), para dar para ler sem o app. A junção entre aparelhos segue as mesmas regras dos treinos. O cronômetro ligado e as tarefas marcadas como *Só neste aparelho* (`local`) não vão.
+Vão para `norte-rotina.json`, no mesmo repositório e com a mesma chave dos treinos, cerca de 3 segundos depois de cada mudança. Em `norte.feitos`, cada dia guarda `1` (fiz) ou `0` (não fiz) por hábito; sem número, o dia não foi marcado. O campo `registro` repete isso com os nomes (`feito`, `nao_feito`, `sem_marcar`), para dar para ler sem o app. A junção entre aparelhos segue as mesmas regras dos treinos. O cronômetro ligado e as tarefas marcadas como *Só neste aparelho* (`local`) não vão. `planoFin` leva só a definição dos limites e da meta de reserva do plano; cada aparelho aplica uma vez nas próprias Finanças, sem trocar o que já existe. Contas, valores pagos e lançamentos nunca entram nesse arquivo, e mudar um limite depois vale só naquele aparelho.
 
 Tudo aqui dentro é público quando publicado. Nunca coloque dados reais nesta pasta.
 

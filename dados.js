@@ -35,6 +35,10 @@
   const tarefaOk = (t) => typeof t.nome === 'string' && !!t.nome.trim() && [t.dia, t.prazo, t.feitaEm].every((d) => d == null || C.isDate(d)) && horaOk(t.hora) && (t.prioridade == null || [0, 1, 2, 3].includes(t.prioridade))
     && (t.situacao == null || !!SITUACOES[t.situacao]) && (t.itens == null || (Array.isArray(t.itens) && t.itens.every((i) => typeof i?.nome === 'string')));
   const inteiro = (v, max) => v == null || (Number.isInteger(v) && v >= 1 && v <= max);
+  // planoFin: só a definição dos limites e da meta de reserva que vieram do plano. Nunca contas, valores pagos ou lançamentos.
+  const centsOk = (v) => Number.isSafeInteger(v) && v > 0;
+  const planoFinOk = (p) => p == null || (Array.isArray(p.orcamentos) && p.orcamentos.every((x) => typeof x?.chave === 'string' && typeof x.nome === 'string' && centsOk(x.cents) && Array.isArray(x.catIds) && x.catIds.length > 0 && x.catIds.every((c) => typeof c === 'string') && C.isMonth(x.de))
+    && (p.reserva == null || (centsOk(p.reserva.cents) && C.isMonth(p.reserva.de) && C.isMonth(p.reserva.ate))));
   function conferir(e) {
     if (!e || e.version !== 1 || !e.feitos || typeof e.feitos !== 'object') throw new Error('formato não reconhecido');
     completar(e);
@@ -53,6 +57,7 @@
     if (e.movidos.some((m) => !C.isDate(m.de) || !C.isDate(m.para))) throw new Error('mudança de dia inválida');
     if (e.trabalho.some((x) => !C.isDate(x.dia) || typeof x.nome !== 'string')) throw new Error('registro de trabalho inválido');
     if (e.limites.some((l) => !(l.cents > 0) || !(l.meses >= 1))) throw new Error('limite inválido');
+    if (!planoFinOk(e.planoFin)) throw new Error('limite do plano inválido');
     if ((e.horasSemana != null && !(e.horasSemana >= 0)) || (e.horasDesde != null && !C.isDate(e.horasDesde))) throw new Error('alvo de estudo inválido');
     return e;
   }
